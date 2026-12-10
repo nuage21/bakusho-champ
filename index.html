@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a0000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>爆唱王</title>
+<!-- 演出の見た目・炎・BGM は GAS 版（gas/爆唱王）から make-assets.js でそのまま写したもの。手で直さない -->
+<link rel="stylesheet" href="stage.css">
+<link rel="stylesheet" href="sparkle.css">
+<style>
+  html, body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  input { -webkit-user-select: text; user-select: text; }
+  .hide { display: none !important; }
+
+  /* ---- 大画面（iPad） ---- */
+  body.stage-mode { background: #000; }
+  #stage-panel { display: none; }
+  #stage-panel.on { display: block; }
+  body.stage-mode, body.stage-mode * { cursor: none; }
+  /* 名前欄の位置（背景画像の名前の枠）。押すとトップに戻る。位置と大きさは .contestant-name-container と同じ */
+  #toTop { position: absolute; top: 200px; left: 50%; transform: translateX(-50%); width: 750px; height: 120px; z-index: 30; }
+  /* ランキングの画面では、上の「RANKING」の文字（背景画像）を押すとトップに戻る。名前欄のほうは使わない */
+  #toTopRank { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); width: 720px; height: 160px; z-index: 30; display: none; }
+  .ranking-mode #toTopRank { display: block; }
+  .ranking-mode #toTop { display: none; }
+  body.stage-mode #toTop, body.stage-mode #toTopRank { cursor: pointer; }
+  body.stage-mode .dlg-back, body.stage-mode .dlg-back * { cursor: auto; }
+  .dlg-back.big .dlg { max-width: 640px; padding: 30px; } .dlg-back.big .dlg p { font-size: 26px; } .dlg-back.big .dlg button { font-size: 22px; padding: 14px 30px; }
+
+  /* ---- 司会（スマホ） ---- */
+  body.remote-mode { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .remote { padding-bottom: 60px !important; }
+  .remote h2 { margin: 0 0 6px; color: var(--gold); font-size: 22px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .topbtn { font-size: 13px; font-weight: bold; color: #FFD700; background: #222; border: 1px solid #FFD700; border-radius: 99px; padding: 6px 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; color: #ccc; margin-bottom: 16px; }
+  /* 大画面・スプシの状態は、いつも1行ずつ2行で出す（文の長さで行数が変わって画面がカタカタ動かないように。2026/12/10 Ryotaさん） */
+  .stat2 { display: block !important; }
+  .stat2 > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.7; }
+  /* ランキングの名前：中身の大きさを測って枠に合わせる（fitRankNames） */
+  /* 審査画面の文字の箱：背景画像の枠の内側に置き、文字を真ん中に */
+  .jfit.num .rk-fit-in { line-height: 1; }
+  .jfit { position: absolute; display: flex; align-items: center; justify-content: center; overflow: visible; }
+  .rk-fit-in { display: inline-block; text-align: center; line-height: 1.12; white-space: nowrap; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: 0; background: #888; }
+  .dot.ok { background: #2ecc71; } .dot.ng { background: #e74c3c; } .dot.warn { background: #f1c40f; }
+  .card { border: 1px solid var(--gold-dark); border-radius: 12px; padding: 16px; margin-bottom: 18px; background: rgba(40,0,0,.6); }
+  .card .nm { font-size: 24px; font-weight: 900; color: var(--gold); margin-bottom: 10px; }
+  .chips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
+  .chip { border-radius: 8px; padding: 8px 2px; text-align: center; font-size: 12px; background: #333; color: #aaa; }
+  .chip b { display: block; font-size: 20px; margin-top: 2px; }
+  .chip.done { background: linear-gradient(135deg, #00b09b, #96c93d); color: #000; }
+  .say { font-size: 15px; margin: 4px 0 12px; }
+  .say.ok { color: #7CFC9A; } .say.wait { color: #f9d423; }
+  .row { display: flex; gap: 8px; } .row .btn { margin-bottom: 8px; }
+  .btn.sub { background: linear-gradient(to bottom, #444, #222); color: #FFD700; border: 1px solid #FFD700; font-size: 16px; }
+  .btn.big { font-size: 22px; padding: 20px; }
+  .list { border: 1px solid #555; border-radius: 10px; overflow: hidden; }
+  .item { padding: 12px 14px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; }
+  .item:last-child { border-bottom: 0; }
+  .item.sel { background: rgba(219,178,5,.18); }
+  .item .n { font-size: 16px; font-weight: bold; }
+  .item .s { font-size: 12px; color: #aaa; margin-top: 3px; }
+  .badge { flex: none; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+  .b-done { background: #28a745; color: #fff; } .b-wait { background: #ffc107; color: #333; } .b-shown { background: #555; color: #ddd; }
+  .rk { padding: 10px 12px; background: rgba(255,255,255,.05); margin-bottom: 6px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; }
+  .rk .t { color: #FFD700; font-weight: bold; font-size: 20px; }
+  .muted { color: #999; font-size: 14px; }
+  /* 画面の中に出すお知らせ・確認（ブラウザ標準の alert／confirm は使わない） */
+  .dlg-back { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+  .dlg { background: #fff; color: #1f2937; border-radius: 14px; max-width: 420px; width: 100%; padding: 20px 18px 14px; }
+  .dlg p { white-space: pre-wrap; margin: 0 0 16px; font-size: 15px; line-height: 1.6; }
+  .dlg .bs { display: flex; gap: 8px; justify-content: flex-end; }
+  .dlg button { border: 0; border-radius: 8px; padding: 9px 20px; font-size: 14px; font-weight: 600; }
+  .dlg .ok { background: #2563eb; color: #fff; } .dlg .cc { background: #e5e7eb; color: #374151; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: rgba(31,41,55,.92); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 1001; }
+</style>
+</head>
+<body>
+
+<!-- 入口 -->
+<div id="home" class="mobile-container hide">
+  <h3>爆唱王</h3>
+  <button class="btn big" onclick="go('stage')">大画面で開く（全画面）</button>
+  <p class="muted">会場に映す端末で開きます。炎の背景で待ち、司会のスマホで選んだものがそのまま映ります。</p>
+  <div style="height:16px"></div>
+  <button class="btn sub big" onclick="go('remote')">司会（スマホ）で開く</button>
+  <p class="muted">このページをブックマークしておくと、次から直接開けます。</p>
+</div>
+
+<!-- 大画面（iPad）：演出は GAS 版の Control.html の演出画面と同じ作り -->
+<div id="stage-panel" class="stage-container">
+  <div class="fire-bg"></div>
+  <div class="ranking-bg"></div>
+  <div id="screen-judge" style="width:100%; height:100%; position:absolute;">
+    <div class="contestant-name-container" id="stg-name" style="z-index: 20;"></div>
+    <div class="total-score-container" id="stg-total"></div>
+    <div class="scores-wrapper" id="stg-scores"></div>
+  </div>
+  <div id="toTop" onclick="stageToTop()"></div>
+  <div id="toTopRank" onclick="stageToTop()"></div>
+  <div id="screen-ranking">
+    <div class="ranking-list" id="stg-ranking-list"></div>
+  </div>
+</div>
+<audio id="bgm-audio" preload="auto"></audio>
+
+<!-- 司会（スマホ） -->
+<div id="remote" class="mobile-container remote hide">
+  <h2><span>爆唱王 司会</span><button class="topbtn" onclick="toTop()">トップに戻る</button></h2>
+  <div class="bar stat2">
+    <span><span class="dot" id="dStage"></span>大画面：<span id="tStage">未接続</span></span>
+    <span><span class="dot" id="dSheet"></span>スプシ：<span id="tSheet">読み込み中</span></span>
+  </div>
+  <div id="selCard" class="card hide">
+    <div class="nm" id="selName"></div>
+    <div class="chips" id="selChips"></div>
+    <div class="say" id="selSay"></div>
+    <button class="btn btn-success big" id="btnStart" onclick="sendStart()">▶ 演出スタート</button>
+  </div>
+  <h3>出場者</h3>
+  <p class="muted">押すと、その人の審査画面が大画面に出ます。</p>
+  <div class="list" id="list"><div class="item muted">読み込み中…</div></div>
+  <h3 style="margin-top:30px">現在のトップ5</h3>
+  <div id="top5" class="muted">読み込み中…</div>
+  <h3 style="margin-top:30px">審査員用URL</h3>
+  <button class="btn sub" onclick="copyJudgeUrls()">📋 全員のURLをまとめてコピー</button>
+  <button class="btn sub" style="margin-top:20px" onclick="clearShown()">「演出済み」の印をすべて消す</button>
+</div>
+
+<script src="lib/peerjs.min.js"></script>
+<script src="sparkle.js"></script>
+<script src="audio.js"></script>
+<script>
+"use strict";
+// 爆唱王 司会・大画面（2026/12/10〜）
+// ・大画面（iPad）が部屋の親。司会のスマホが PeerJS で直接つながり、合図を送る
+// ・出場者・点数はスプレッドシート「爆唱王」。GAS（下の GAS_API）が JSON で返す。点数を書くのは今までの審査員画面
+// ・演出（秒数・ランキングの炎）は GAS 版 ControlJs.html の startPerformance／renderRankingRows と同じ
+const GAS_API = "https://script.google.com/macros/s/AKfycbyywKuYez2rUs0LgW_zcjcgzZ2oIc7ToJqXTi1TEnqUHy3d9rc5m6_Xo4cGJaFTMv7lzA/exec"; // 新しい公開先（読むだけの口）。?api= で差し替えて試せる
+const JUDGE_BASE = "https://script.google.com/macros/s/AKfycbx2i1iILty8cPt1LhwFodbdKZQFb0J16z2pG7xeTOWXEogZp7FnnHlxTrgOl8RHK_H6ig/exec"; // 今までの審査員画面
+// 部屋と保存の名前。今日（2026/12/10）の bakusho-o（bakushoo-v1-）とぶつからないよう、次回版は別の名前にする
+const ID_PREFIX = "bakusho-champ-v1-";
+const ROOM = new URLSearchParams(location.search).get("ch") || "main"; // ?ch= は試験用（本番の大画面とぶつからないように）。 // 部屋は1つだけ（2026/12/10 Ryotaさん「いくつも部屋をつくることはない」）。大画面はいつもこの名前で待つ
+const params = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function apiUrl() { return params.get("api") || GAS_API; }
+function peerOptions() {
+  const o = { debug: 1 };
+  if (params.get("ph")) { o.host = params.get("ph"); o.port = Number(params.get("pp") || 443); o.secure = params.get("ps") !== "0"; o.path = params.get("pt") || "/"; }
+  return o;
+}
+function keepQuery() { return ["api", "ch", "ph", "pp", "ps", "pt"].filter((k) => params.get(k)).map((k) => `&${k}=${encodeURIComponent(params.get(k))}`).join(""); }
+function baseUrl() { return `${location.origin}${location.pathname}`; }
+
+function dialog(msg, buttons) {
+  return new Promise((resolve) => {
+    const back = document.createElement("div"); back.className = "dlg-back";
+    back.innerHTML = `<div class="dlg"><p></p><div class="bs"></div></div>`;
+    back.querySelector("p").textContent = msg;
+    buttons.forEach(([label, val, cls]) => {
+      const b = document.createElement("button"); b.textContent = label; b.className = cls;
+      b.onclick = () => { back.remove(); resolve(val); }; back.querySelector(".bs").appendChild(b);
+    });
+    document.body.appendChild(back);
+  });
+}
+const uiAlert = (m) => dialog(m, [["OK", true, "ok"]]);
+const uiConfirm = (m) => dialog(m, [["キャンセル", false, "cc"], ["OK", true, "ok"]]);
+function uiToast(m) { const t = document.createElement("div"); t.className = "toast"; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+
+// 画面を消さない
+const WL = { lock: null, want: false };
+async function keepAwake() {
+  WL.want = true;
+  try { if ("wakeLock" in navigator && !WL.lock) { WL.lock = await navigator.wakeLock.request("screen"); WL.lock.addEventListener("release", () => { WL.lock = null; }); } } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (WL.want && document.visibilityState === "visible") keepAwake(); });
+function exitFullscreen() {
+  try { const d = document; if (d.fullscreenElement || d.webkitFullscreenElement) { const f = d.exitFullscreen || d.webkitExitFullscreen; if (f) { const p = f.call(d); if (p && p.catch) p.catch(() => {}); } } } catch (e) {}
+}
+addEventListener("pagehide", exitFullscreen);
+addEventListener("pageshow", (e) => { if (e.persisted) { exitFullscreen(); location.reload(); } });
+
+function topUrl() { const q = keepQuery().slice(1); return baseUrl() + (q ? "?" + q : ""); }
+function toTop() { location.href = topUrl(); }
+// 大画面：名前欄の位置を押すとトップに戻る（2026/12/10 Ryotaさん）。うっかり押したときのために確かめる
+async function stageToTop() {
+  const back = dialog("トップに戻りますか？", [["戻らない", false, "cc"], ["トップに戻る", true, "ok"]]);
+  const el = document.querySelector(".dlg-back:last-child"); if (el) el.classList.add("big");
+  if (await back) { stopRun(); toTop(); }
+}
+function go(role) {
+  if (role === "stage") {
+    // 押したその操作のうちに全画面と音の準備をする（ページを開き直すと、押した操作が引き継がれず全画面にできない）。2026/12/10 Ryotaさん「押したらすぐ大画面に」
+    history.replaceState(null, "", `${baseUrl()}?role=stage${keepQuery()}`);
+    $("home").classList.add("hide");
+    stageInit();
+    onUserTouch();
+    return;
+  }
+  else location.href = `${baseUrl()}?role=remote${keepQuery()}`;
+}
+
+// ================= 大画面（iPad） =================
+const ST = { peer: null, conns: new Set(), ready: false, blocked: false, screen: "standby", order: null, run: 0, ranking: null };
+
+// 大画面は開いたら真っ黒で待つだけ。準備の画面もボタンもない（2026/12/10 Ryotaさん「このあいだの画面すら不要」）
+function stageInit() {
+  document.body.classList.add("stage-mode");
+  // 画面をどこか触ったら（クリック・タップ・キー）：音を出せる状態にし、全画面にする。見た目は何も変わらない
+  ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, onUserTouch, true));
+  resizeStage(); addEventListener("resize", resizeStage);
+  keepAwake();
+  showStandby();
+  audioInit();
+  openStagePeer();
+}
+// 待ちの画面：炎の背景だけ（名前・点数の枠は出さない）。真っ黒だと止まっているように見えるため（2026/12/10 Ryotaさん）
+function showStandby() {
+  const panel = $("stage-panel");
+  panel.classList.add("on");
+  panel.classList.remove("ranking-mode");
+  $("screen-judge").style.display = "none";
+  $("screen-ranking").style.display = "none";
+  ST.screen = "standby"; ST.order = null;
+  resizeStage();
+}
+function resizeStage() {
+  const stage = $("stage-panel");
+  const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
+  stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+}
+function requestFs() {
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+    const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (req) { const p = req.call(el); if (p && p.catch) p.catch(() => {}); }
+  } catch (e) {}
+}
+
+// 音：ブラウザは、一度も触っていないページの音を鳴らさない決まり（Edge・Chrome・Safari）。
+// ・Edge でこのサイトの「メディアの自動再生」を許可していれば、触らなくても鳴る
+// ・許可していなければ、大画面をどこか1回触れば鳴るようになる。鳴らせない状態はスマホに知らせる
+// 音を鳴らすのは演出スタートの1か所だけ（playBgm）
+const AU = { ac: null, buf: null, src: null, el: null, elOk: false };
+function audioInit() {
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {} // iPhone・iPad の消音の設定でも鳴らす（Safari 16.4〜）
+  try { AU.ac = new (window.AudioContext || window.webkitAudioContext)(); AU.ac.onstatechange = audioState; } catch (e) {}
+  AU.el = $("bgm-audio"); AU.el.src = DEFAULT_AUDIO_B64;
+  (async () => {
+    try {
+      const ab = await (await fetch(DEFAULT_AUDIO_B64)).arrayBuffer();
+      AU.buf = await new Promise((res, rej) => { const p = AU.ac.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+    } catch (e) {}
+    tryResume(); audioState();
+  })();
+}
+function tryResume() {
+  try { if (AU.ac && AU.ac.state !== "running") { const p = AU.ac.resume(); if (p && p.then) p.then(audioState, () => {}); } } catch (e) {}
+}
+function audioState() {
+  const r = !!(AU.ac && AU.buf && AU.ac.state === "running") || AU.elOk;
+  if (r) ST.blocked = false;
+  if (r !== ST.ready) { ST.ready = r; broadcast(); }
+}
+function onUserTouch() {
+  tryResume();
+  try { const b = AU.ac.createBuffer(1, 1, 22050), s = AU.ac.createBufferSource(); s.buffer = b; s.connect(AU.ac.destination); s.start(0); } catch (e) {}
+  if (!AU.elOk && AU.el && !AU.src && AU.el.paused) {
+    // audio 要素も、音を消して一度だけ再生してすぐ止め、頭に戻しておく（音は出ない）
+    AU.el.muted = true;
+    const p = AU.el.play();
+    if (p && p.then) p.then(() => { AU.el.pause(); try { AU.el.currentTime = 0; } catch (e) {} AU.el.muted = false; AU.elOk = true; audioState(); }, () => { AU.el.muted = false; });
+  }
+  requestFs(); keepAwake();
+  setTimeout(audioState, 300);
+}
+function playBgm() {
+  stopBgm();
+  tryResume();
+  if (AU.ac && AU.buf && AU.ac.state === "running") {
+    const s = AU.ac.createBufferSource(); s.buffer = AU.buf; s.connect(AU.ac.destination); s.start(0); AU.src = s;
+    return;
+  }
+  // Web Audio が止まっているときは audio 要素で鳴らす（自動再生を許可した Edge ならこちらで鳴る）
+  if (AU.el) {
+    AU.el.muted = false; try { AU.el.currentTime = 0; } catch (e) {}
+    const p = AU.el.play();
+    if (p && p.then) p.then(() => { AU.elOk = true; audioState(); }, () => { ST.blocked = true; broadcast(); });
+  }
+}
+function stopBgm() {
+  try { if (AU.src) AU.src.stop(); } catch (e) {}
+  AU.src = null;
+  if (AU.el && !AU.el.paused) { AU.el.pause(); try { AU.el.currentTime = 0; } catch (e) {} }
+}
+
+function openStagePeer() {
+  const peer = new Peer(ID_PREFIX + ROOM, peerOptions());
+  ST.peer = peer;
+  peer.on("connection", (conn) => {
+    conn.on("open", () => { ST.conns.add(conn); sendStatus(conn); });
+    conn.on("data", (m) => stageReceive(conn, m));
+    const drop = () => { ST.conns.delete(conn); };
+    conn.on("close", drop); conn.on("error", drop);
+  });
+  peer.on("disconnected", () => { if (!peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch (e) {} }, 2000); });
+  peer.on("error", (err) => {
+    // 読み込み直した直前は前の接続が残っていることがある。少し待って同じ名前で取り直す
+    if (err.type === "unavailable-id") { peer.destroy(); setTimeout(openStagePeer, 3000); }
+  });
+}
+function status() { return { t: "status", ready: ST.ready, blocked: ST.blocked, screen: ST.screen, order: ST.order }; }
+function sendStatus(conn) { try { if (conn.open) conn.send(status()); } catch (e) {} }
+function broadcast() { ST.conns.forEach(sendStatus); }
+
+function stageReceive(conn, m) {
+  if (!m || typeof m !== "object") return;
+  if (m.t === "ping") { sendStatus(conn); return; }
+  if (m.t === "prepare" && m.c) { stopRun(); prepareStage(m.c); ST.screen = "judge"; }
+  else if (m.t === "start" && m.c) { stopRun(); prepareStage(m.c); startPerformance(m.cues || {}, m.ranking || []); }
+  else if (m.t === "standby") { stopRun(); showStandby(); }
+  broadcast();
+}
+function stopRun() { ST.run++; stopBgm(); }
+
+// GAS 版 ControlJs.html の goToStage と同じ
+function prepareStage(c) {
+  ST.order = c.order;
+  const panel = $("stage-panel");
+  panel.classList.add("on");
+  panel.classList.remove("ranking-mode");
+  $("screen-ranking").style.display = "none";
+  $("screen-judge").style.display = "block";
+  $("stg-name").innerHTML = jfitHtml(JUDGE_INSETS.name, 55, c.name);
+  $("stg-total").innerHTML = jfitHtml(JUDGE_INSETS.total, 130, c.total, true);
+  $("stg-total").classList.remove("reveal", "flash");
+  const wrapper = $("stg-scores");
+  wrapper.innerHTML = "";
+  (c.scores || []).forEach((s, idx) => {
+    const box = document.createElement("div");
+    box.className = "score-box";
+    const jName = (c.judgeNames && c.judgeNames[idx]) ? c.judgeNames[idx] : ("審査員" + (idx + 1));
+    box.innerHTML = `
+        <div class="score-value" id="score-val-${idx + 1}" style="position:relative;">${jfitHtml(JUDGE_INSETS.score[idx] || JUDGE_INSETS.score[0], 130, s !== null ? s : "", true)}</div>
+        <div class="judge-name" style="position:relative;">${jfitHtml(JUDGE_INSETS.judge[idx] || JUDGE_INSETS.judge[0], 35, jName)}</div>
+      `;
+    wrapper.appendChild(box);
+  });
+  resizeStage();
+  fitJudgeTexts();
+}
+// 審査画面の背景画像の枠の内側（黒い部分）を、それぞれの文字の要素から見た位置で書いたもの（1920×1080 の座標）。
+// 2026/12/10 に背景画像（2360×1327 を cover）を測って求めた。背景画像を差し替えたら測り直す
+const JUDGE_INSETS = {
+  name: { l: -41, t: 21, w: 831, h: 93 },   // 演者名の枠（要素は 585,200 750×120、枠は 544,221 831×93）
+  total: { l: 135, t: 31, w: 329, h: 145 }, // 合計の枠（要素は 660,354、枠は 795,385）
+  score: [19, 15, 11, 6, 2].map((l) => ({ l, t: 59, w: 268, h: 268 })), // 点数の枠（要素の上端は550、枠は609）
+  judge: [26, 22, 17, 13, 9].map((l) => ({ l, t: 4, w: 254, h: 83 }))     // 審査員名の枠（要素の上端は940、枠は944）
+};
+// num：数字の箱。数字は上下に飛び出す部分がないので、行の高さを詰めて上下の余白を取らない（元の130pxのまま収まる）
+function jfitHtml(r, max, text, num) {
+  return `<div class="jfit${num ? " num" : ""}" data-max="${max}" style="left:${r.l}px; top:${r.t}px; width:${r.w}px; height:${r.h}px;"><div class="rk-fit-in"><div>${esc(text)}</div></div></div>`;
+}
+// 長い名前でも枠からはみ出さないよう、文字を小さくして収める（2026/12/10 Ryotaさん「演者名が極端に長いとき」）。
+// 演者名だけは、1行だと小さくなりすぎる（36px未満）ときに、真ん中に近い空白で2行に分ける
+const JFIT_PAD_X = 0.05, JFIT_PAD_Y = 0.08, JFIT_TWO_LINES_BELOW = 36;
+function fitBox(box) {
+  const inner = box.querySelector(".rk-fit-in"); if (!inner) return 0;
+  const padY = box.classList.contains("num") ? 0 : JFIT_PAD_Y;
+  const maxW = box.clientWidth * (1 - JFIT_PAD_X * 2), maxH = box.clientHeight * (1 - padY * 2);
+  let size = Number(box.dataset.max) || 50;
+  box.style.fontSize = size + "px";
+  while (size > 12 && (inner.offsetWidth > maxW || inner.offsetHeight > maxH)) { size -= 1; box.style.fontSize = size + "px"; }
+  return size;
+}
+function fitJudgeTexts() {
+  document.querySelectorAll("#screen-judge .jfit").forEach((box) => {
+    const size = fitBox(box);
+    const inner = box.querySelector(".rk-fit-in");
+    if (box.parentElement && box.parentElement.id === "stg-name" && size < JUDGE_TWO_LINES_OK(inner)) {
+      const t = inner.textContent, sp = [...t].map((ch, i) => ch === " " ? i : -1).filter((i) => i > 0);
+      if (sp.length) {
+        const mid = sp.reduce((a, b) => Math.abs(b - t.length / 2) < Math.abs(a - t.length / 2) ? b : a);
+        inner.innerHTML = `<div>${esc(t.slice(0, mid))}</div><div>${esc(t.slice(mid + 1))}</div>`;
+        fitBox(box);
+      }
+    }
+    centerInk(inner);
+  });
+}
+function JUDGE_TWO_LINES_OK(inner) { return inner.children.length === 1 ? JFIT_TWO_LINES_BELOW : 0; }
+// 文字の形（フォント）が読み込み終わったら、大きさを測り直す
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { try { fitJudgeTexts(); fitRankNames(); } catch (e) {} });
+
+// GAS 版 ControlJs.html の startPerformance と同じ秒数・同じ出し方
+function startPerformance(config, ranking) {
+  const run = ST.run;
+  ST.ranking = ranking;
+  ST.screen = "running";
+  playBgm();
+  function safeFloat(val, def) {
+    if (val === undefined || val === null || val === "") return def;
+    const v = parseFloat(String(val).replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0)));
+    return isNaN(v) ? def : v;
+  }
+  const startTime = Date.now();
+  const cues = [
+    { t: safeFloat(config.CUE_JUDGE_1, 5.20), id: "score-val-1", fired: false },
+    { t: safeFloat(config.CUE_JUDGE_2, 6.45), id: "score-val-2", fired: false },
+    { t: safeFloat(config.CUE_JUDGE_3, 7.70), id: "score-val-3", fired: false },
+    { t: safeFloat(config.CUE_JUDGE_4, 8.95), id: "score-val-4", fired: false },
+    { t: safeFloat(config.CUE_JUDGE_5, 10.20), id: "score-val-5", fired: false },
+    { t: safeFloat(config.CUE_TOTAL, 12.00), id: "stg-total", fired: false },
+    { t: safeFloat(config.CUE_RANKING, 16.00), id: "ranking-cue", fired: false }
+  ];
+  function checkCues() {
+    if (run !== ST.run) return; // 次の合図が来たら、この演出は止める
+    const ct = (Date.now() - startTime) / 1000;
+    cues.forEach((c) => {
+      if (!c.fired && ct >= c.t) {
+        c.fired = true;
+        const el = document.getElementById(c.id);
+        if (el) {
+          el.classList.add("reveal");
+          setTimeout(() => el.classList.add("flash"), 100);
+        }
+        if (c.id === "ranking-cue") {
+          $("stage-panel").classList.add("ranking-mode");
+          $("screen-ranking").style.display = "block";
+          // 炎は曲の中のランキングの効果音と同時に上げる（2026/12/10 Ryotaさん）
+          renderRankingRows(ST.ranking, RANK_SE_AT - ct);
+          ST.screen = "ranking"; broadcast();
+        }
+      }
+    });
+    if (cues.every((c) => c.fired)) return;
+    requestAnimationFrame(checkCues);
+  }
+  requestAnimationFrame(checkCues);
+}
+
+// 背景が1秒かけて出たあと、3行同時に炎が上がり、その RANK_TEXT_AFTER 秒あとに名前と点数が出る
+const RANK_FIRE_SAME = 1.0;
+// 曲（audio.js）の中で、ランキングの効果音が鳴り始める秒数。音の大きさを測って求めた（22.39秒から鳴る）
+const RANK_SE_AT = 22.39;
+// GAS 版 ControlJs.html の renderRankingRows と同じ（1位の行を押して戻る動きを除き、3行を同時に出す）
+function renderRankingRows(ranks, fireAtArg) {
+  // 背景が出きる前（1秒未満）には炎を上げない。曲が変わって効果音のほうが早くなったときの用心
+  const fireAtAll = (typeof fireAtArg === "number" && isFinite(fireAtArg)) ? Math.max(1.0, fireAtArg) : RANK_FIRE_SAME;
+  try {
+    ranks = ranks || [];
+    const wrapper = $("stg-ranking-list");
+    wrapper.innerHTML = "";
+    wrapper.style.position = "absolute";
+    wrapper.style.top = "0";
+    wrapper.style.left = "0";
+    wrapper.style.width = "100%";
+    wrapper.style.height = "100%";
+    wrapper.style.margin = "0";
+    wrapper.style.transform = "none";
+    const medals = { 1: "🥇", 2: "🥈", 3: "🥉" };
+    let currentRank = 1;
+    let currentScore = ranks.length > 0 ? ranks[0].total : -1;
+    let tieCount = 0;
+    const rows = [];
+    for (let i = 0; i < ranks.length; i++) {
+      if (ranks[i].total < currentScore) {
+        currentRank += tieCount;
+        currentScore = ranks[i].total;
+        tieCount = 1;
+      } else {
+        tieCount++;
+      }
+      if (currentRank > 3) continue;
+      const rowObj = { rank: currentRank, names: [ranks[i].name], total: ranks[i].total };
+      const existingSameRankRow = rows.find((r) => r.rank === currentRank);
+      if (currentRank === 3 && existingSameRankRow) {
+        existingSameRankRow.names.push(ranks[i].name);
+      } else if (rows.length < 3) {
+        rows.push(rowObj);
+      } else if (rows[rows.length - 1].rank === currentRank) {
+        rows[rows.length - 1].names.push(ranks[i].name);
+      }
+    }
+    const layouts = [
+      { top: "28.5%", height: "14%" },
+      { top: "53.5%", height: "14%" },
+      { top: "77.5%", height: "14%" }
+    ];
+    for (let i = 0; i < 3; i++) {
+      const rowData = rows[i];
+      const rowDiv = document.createElement("div");
+      rowDiv.style.position = "absolute";
+      rowDiv.style.top = layouts[i].top;
+      rowDiv.style.left = "0";
+      rowDiv.style.width = "100%";
+      rowDiv.style.height = layouts[i].height;
+      rowDiv.style.opacity = "1";
+      const rankNum = rowData ? rowData.rank : (i + 1);
+      const medalEmoji = medals[rankNum] || "";
+      // 同点で1行にまとめるときは、スラッシュでつながず上下に並べる（2026/12/10 Ryotaさん）
+      const nameText = rowData ? `<div class="rk-fit-in">${rowData.names.map((n) => `<div>${esc(n)}</div>`).join("")}</div>` : "";
+      const scoreText = rowData ? esc(rowData.total) : "";
+      let nameStyle = "position:absolute; left:23%; width:36%; height:100%; display:flex; align-items:center; justify-content:center; color:#FFD700; font-size:50px; font-weight:bold; overflow:hidden; white-space:nowrap; text-shadow: 0 0 10px rgba(0,0,0,0.8);";
+      const scoreStyle = `position:absolute; top:0; left:60%; width:29%; height:100%; display:flex; align-items:center; justify-content:center; color:#FFD700; font-size:90px; font-weight:bold; text-shadow: 0 0 10px rgba(0,0,0,0.8);`;
+      const medalStyle = "position:absolute; left:14%; width:8%; height:100%; display:flex; align-items:center; justify-content:center; font-size:90px; filter: drop-shadow(0 5px 5px rgba(0,0,0,0.5));";
+      const nameInnerStyle = nameStyle.replace("position:absolute; left:23%; width:36%;", "position:absolute; left:0; width:100%;");
+      const scoreInnerStyle = scoreStyle.replace(/position:absolute; top:[^;]+; left:60%; width:29%;/, "position:absolute; top:0; left:0; width:100%;");
+      // 1位・2位・3位を同時に出す（2026/12/10 Ryotaさん）。GAS版は3位→2位→1位の順（sparkle.js の RANK_FIRE_AT）
+      // 名前と点数の箱は、背景画像の枠の内側（黒い部分）に合わせる（1920×1080 の座標）
+      const rowTop = parseFloat(layouts[i].top) * 10.8;
+      const NR = RANK_NAME_RECTS[i], SR = RANK_SCORE_RECTS[i];
+      const fireAt = fireAtAll;
+      const textAt = fireAt + RANK_TEXT_AFTER;
+      rowDiv.innerHTML = `
+          <div style="${medalStyle} opacity:0; animation: fadeInRow 0.5s ease-out ${fireAt}s forwards;">${medalEmoji}</div>
+          <div style="position:absolute; left:${NR.l}px; width:${NR.w}px; top:${NR.t - rowTop}px; height:${NR.h}px;">
+             <div class="reveal-text-mask" style="animation-delay:${textAt}s;">
+                 <div class="rk-fit" data-max="80" style="${nameInnerStyle}">${nameText}</div>
+             </div>
+             <canvas class="particle-canvas" data-delay="${fireAt}"></canvas>
+          </div>
+          <div style="position:absolute; left:${SR.l}px; width:${SR.w}px; top:${SR.t - rowTop}px; height:${SR.h}px;">
+             <div class="reveal-text-mask" style="animation-delay:${textAt}s;">
+                 <div class="rk-score" style="${scoreInnerStyle}"><div class="rk-fit-in">${scoreText}</div></div>
+             </div>
+             <canvas class="particle-canvas" data-delay="${fireAt}"></canvas>
+          </div>
+        `;
+      wrapper.appendChild(rowDiv);
+    }
+    fitRankNames();
+    if (typeof startSparkles === "function") startSparkles();
+  } catch (e) {
+    console.log("Failed to render ranking", e);
+  }
+}
+
+// ランキングの名前を、枠の内側にきっちり収まる大きさにする（2026/12/10 Ryotaさん）。
+// 80pxから始めて、枠の内側に収まるまで1pxずつ小さくする（短い名前は大きく、長い名前や2人並びは小さくなる）
+const RANK_NAME_PAD_X = 0.05, RANK_NAME_PAD_Y = 0.1;
+// ランキング背景画像の枠の内側（黒い部分）。2026/12/10 に背景画像（2360×1327 を 1920×1080 に cover）を測った値
+const RANK_NAME_RECTS = [{ l: 461, t: 314, w: 660, h: 150 }, { l: 461, t: 573, w: 660, h: 150 }, { l: 461, t: 832, w: 660, h: 149 }];
+const RANK_SCORE_RECTS = [{ l: 1232, t: 314, w: 390, h: 150 }, { l: 1232, t: 566, w: 390, h: 154 }, { l: 1232, t: 832, w: 390, h: 149 }]; // 枠の飾りにかからないよう、内側に空ける割合
+function fitRankNames() {
+  document.querySelectorAll("#stg-ranking-list .rk-fit").forEach((box) => {
+    const inner = box.querySelector(".rk-fit-in"); if (!inner) return;
+    const maxW = box.clientWidth * (1 - RANK_NAME_PAD_X * 2), maxH = box.clientHeight * (1 - RANK_NAME_PAD_Y * 2);
+    let size = Number(box.dataset.max) || 50;
+    box.style.fontSize = size + "px";
+    while (size > 12 && (inner.offsetWidth > maxW || inner.offsetHeight > maxH)) { size -= 1; box.style.fontSize = size + "px"; }
+  });
+  document.querySelectorAll("#stg-ranking-list .rk-fit-in").forEach(centerInk);
+}
+// 文字は上下の余白が同じではないので、行の真ん中に置くと見た目が少し上か下にずれる。
+// 実際に色が付く部分（インク）の上端と下端を測り、そのまん中が箱のまん中に来るように上下にずらす
+function centerInk(inner) {
+  inner.style.transform = "";
+  const lines = inner.children.length ? [...inner.children] : [inner];
+  const cs = getComputedStyle(inner);
+  const ctx = (centerInk.c || (centerInk.c = document.createElement("canvas"))).getContext("2d");
+  ctx.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+  const box = inner.getBoundingClientRect();
+  const scale = box.height / (inner.offsetHeight || 1) || 1; // 大画面は縮めて表示しているので、画面上の長さを箱の座標に戻す
+  let inkTop = Infinity, inkBottom = -Infinity;
+  lines.forEach((ln) => {
+    const m = ctx.measureText(ln.textContent || "");
+    if (!m.actualBoundingBoxAscent && !m.actualBoundingBoxDescent) return;
+    const r = ln.getBoundingClientRect();
+    const lineTop = (r.top - box.top) / scale, lineH = r.height / scale;
+    const fA = m.fontBoundingBoxAscent, fD = m.fontBoundingBoxDescent;
+    const baseline = lineTop + (lineH - (fA + fD)) / 2 + fA;
+    inkTop = Math.min(inkTop, baseline - m.actualBoundingBoxAscent);
+    inkBottom = Math.max(inkBottom, baseline + m.actualBoundingBoxDescent);
+  });
+  if (!isFinite(inkTop)) return;
+  const shift = inner.offsetHeight / 2 - (inkTop + inkBottom) / 2;
+  inner.style.transform = "translateY(" + shift.toFixed(1) + "px)";
+}
+
+// ================= 司会（スマホ） =================
+const RM = { peer: null, conn: null, stage: null, lastPong: 0, data: null, dataAt: 0, sel: null, shown: new Set(), busy: false };
+
+function remoteInit() {
+  document.body.classList.add("remote-mode");
+  $("remote").classList.remove("hide");
+  try { JSON.parse(localStorage.getItem(ID_PREFIX + "shown") || "[]").forEach((o) => RM.shown.add(String(o))); } catch (e) {}
+  RM.sel = localStorage.getItem(ID_PREFIX + "sel") || null;
+  openRemotePeer();
+  refreshData();
+  setInterval(() => { if (document.visibilityState === "visible") refreshData(); }, 3000);
+  setInterval(pingStage, 4000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { refreshData(); pingStage(); } });
+  renderStageState();
+}
+function openRemotePeer() {
+  if (RM.conn) { try { RM.conn.close(); } catch (e) {} RM.conn = null; }
+  if (!RM.peer || RM.peer.destroyed) {
+    RM.peer = new Peer(undefined, peerOptions());
+    RM.peer.on("open", connectStage);
+    RM.peer.on("error", (err) => { if (err.type === "peer-unavailable") { RM.stage = null; renderStageState("見つかりません。大画面を開いてください"); setTimeout(connectStage, 4000); } });
+    RM.peer.on("disconnected", () => { if (!RM.peer.destroyed) setTimeout(() => { try { RM.peer.reconnect(); } catch (e) {} }, 2000); });
+  } else if (RM.peer.open) connectStage();
+}
+function connectStage() {
+  if (!RM.peer || !RM.peer.open) return;
+  if (RM.conn && RM.conn.open) return;
+  // つながらなかった前の接続は閉じてから作り直す（閉じずにやり直し続けると、接続の数が上限に達してつなげなくなる）
+  if (RM.conn) { const old = RM.conn; RM.conn = null; try { old.close(); } catch (e) {} }
+  const conn = RM.peer.connect(ID_PREFIX + ROOM, { reliable: true });
+  RM.conn = conn;
+  conn.on("open", () => { RM.lastPong = Date.now(); conn.send({ t: "ping" }); });
+  conn.on("data", (m) => { if (m && m.t === "status") { RM.stage = m; RM.lastPong = Date.now(); renderStageState(); } });
+  conn.on("close", () => { if (RM.conn !== conn) return; RM.conn = null; RM.stage = null; renderStageState(); setTimeout(connectStage, 2000); });
+}
+function stageOpen() { return !!(RM.conn && RM.conn.open && RM.stage && Date.now() - RM.lastPong < 12000); }
+function pingStage() {
+  if (RM.conn && RM.conn.open) {
+    try { RM.conn.send({ t: "ping" }); } catch (e) {}
+    if (Date.now() - RM.lastPong > 12000) { try { RM.conn.close(); } catch (e) {} RM.conn = null; RM.stage = null; connectStage(); }
+  } else if (RM.peer && RM.peer.open) connectStage();
+  renderStageState();
+}
+function send(m) { if (!stageOpen()) { uiAlert("大画面につながっていません。iPad の画面が開いているか確かめてください。"); return false; } try { RM.conn.send(m); return true; } catch (e) { return false; } }
+
+function renderStageState(msg) {
+  const d = $("dStage"), t = $("tStage");
+  if (!stageOpen()) { d.className = "dot ng"; t.textContent = msg || "つないでいます…"; }
+  else if (RM.stage.blocked) { d.className = "dot ng"; t.textContent = "音が鳴りません。大画面を1回タップ"; }
+  else if (!RM.stage.ready) { d.className = "dot warn"; t.textContent = "音の準備中（大画面を1回タップ）"; }
+  else {
+    d.className = "dot ok";
+    t.textContent = { standby: "接続中・炎の背景だけ", judge: "接続中・名前を表示中", running: "演出中", ranking: "ランキング表示中" }[RM.stage.screen] || "接続中";
+  }
+  renderSel();
+}
+
+async function fetchState(timeoutMs) {
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), timeoutMs || 10000);
+  try {
+    const r = await fetch(apiUrl() + (apiUrl().includes("?") ? "&" : "?") + "api=state&_=" + Date.now(), { signal: ctl.signal, cache: "no-store" });
+    const j = await r.json();
+    if (!j || !j.ok) throw new Error((j && j.message) || "bad");
+    RM.data = j; RM.dataAt = Date.now();
+    return j;
+  } finally { clearTimeout(tm); }
+}
+let fetching = false;
+async function refreshData() {
+  if (fetching) return; fetching = true;
+  try { await fetchState(); renderAll(); }
+  catch (e) { $("dSheet").className = "dot ng"; $("tSheet").textContent = "読めません（やり直し中）"; }
+  finally { fetching = false; }
+}
+function hhmmss(ms) { const d = new Date(ms); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":"); }
+function contestants() { return (RM.data && RM.data.contestants) || []; }
+function findC(order) { return contestants().find((c) => String(c.order) === String(order)) || null; }
+
+function renderAll() {
+  $("dSheet").className = "dot ok"; $("tSheet").textContent = hhmmss(RM.dataAt) + " 更新";
+  const list = contestants();
+  if (RM.sel !== null && !findC(RM.sel)) { RM.sel = null; localStorage.removeItem(ID_PREFIX + "sel"); }
+  $("list").innerHTML = list.length ? list.map((c) => {
+    const shown = RM.shown.has(String(c.order));
+    const badge = shown ? `<span class="badge b-shown">演出済み</span>` : c.isComplete ? `<span class="badge b-done">入力完了</span>` : `<span class="badge b-wait">未入力(${c.missingCount}名)</span>`;
+    const sc = (c.scores || []).map((s, i) => `${esc(c.judgeNames[i] || "審査員" + (i + 1))}:${s === null ? "-" : esc(s)}`).join(" ｜ ");
+    return `<div class="item${String(c.order) === RM.sel ? " sel" : ""}" data-o="${esc(c.order)}"><div><div class="n">${esc(c.order)}. ${esc(c.name)}</div><div class="s">${sc}　合計 ${esc(c.total)}</div></div>${badge}</div>`;
+  }).join("") : `<div class="item muted">点数表に出場者がいません</div>`;
+  $("list").querySelectorAll(".item[data-o]").forEach((el) => { el.onclick = () => pick(el.dataset.o); });
+  renderTop5();
+  renderSel();
+}
+function renderSel() {
+  const c = RM.sel !== null ? findC(RM.sel) : null;
+  $("selCard").classList.toggle("hide", !c);
+  if (!c) return;
+  $("selName").textContent = `${c.order}. ${c.name}`;
+  $("selChips").innerHTML = (c.scores || []).map((s, i) => `<div class="chip${s === null ? "" : " done"}">${esc(c.judgeNames[i] || "審査員" + (i + 1))}<b>${s === null ? "未" : esc(s)}</b></div>`).join("");
+  const missing = (c.scores || []).map((s, i) => s === null ? (c.judgeNames[i] || "審査員" + (i + 1)) : null).filter(Boolean);
+  const say = $("selSay");
+  if (missing.length === 0) { const r = rankOf(c.order); say.className = "say ok"; say.textContent = `5人そろいました。合計 ${c.total}点` + (r ? `・今 ${r.rank}位${r.ties > 1 ? `（同点 ${r.ties}人）` : ""}` : ""); }
+  else { say.className = "say wait"; say.textContent = `あと${missing.length}人（${missing.join("・")}）`; }
+  syncStage();
+  const why = startBlocker(c, missing.length);
+  $("btnStart").disabled = !!why;
+  $("btnStart").textContent = why || "▶ 演出スタート";
+}
+// 演出スタートを押せない理由（押せるなら空）。押したらすぐ始まるよう、大画面にこの人が出ていて音の準備もできてから押せるようにする（2026/12/10 Ryotaさん）
+function startBlocker(c, missingCount) {
+  if (missingCount > 0) return "そろうまで押せません";
+  if (!stageOpen()) return "大画面につないでいます…";
+  if (RM.stage.screen === "running" && String(RM.stage.order) === String(c.order)) return "演出中…";
+  if (RM.stage.screen === "ranking" && String(RM.stage.order) === String(c.order)) return "完了"; // ランキングまで出し終わった（2026/12/10 Ryotaさん）
+  if (RM.stage.screen !== "judge" || String(RM.stage.order) !== String(c.order)) return "大画面に出しています…";
+  if (RM.stage.blocked || !RM.stage.ready) return "大画面の音を準備しています…";
+  if (Date.now() - RM.dataAt > 20000) return "スプシを読んでいます…";
+  return "";
+}
+// 選んだ人を、いつも大画面に出しておく。大画面を開き直したときや、つながり直したときも自動で出す（2026/12/10 Ryotaさん「司会の画面を開いたと同時に大画面に名前を」）
+function syncStage() {
+  if (!stageOpen() || RM.sel === null) return;
+  const c = findC(RM.sel); if (!c) return;
+  if (RM.stage.screen === "standby" || (RM.stage.screen === "judge" && String(RM.stage.order) !== String(c.order))) {
+    if (Date.now() - (RM.lastPrep || 0) < 1500) return; // 返事が来るまで送り直さない
+    RM.lastPrep = Date.now();
+    try { RM.conn.send({ t: "prepare", c: stagePayload(c) }); } catch (e) {}
+  }
+}
+// 今の順位。大画面のランキングと同じ数え方（同点は同じ順位、次は人数分とばす。例：1位・1位・3位）。5人そろった人だけで数える
+function rankOf(order) {
+  const ranks = (RM.data && RM.data.ranking) || [];
+  const me = ranks.find((x) => String(x.order) === String(order));
+  if (!me) return null;
+  return { rank: ranks.filter((x) => x.total > me.total).length + 1, ties: ranks.filter((x) => x.total === me.total).length };
+}
+function stagePayload(c) { return { order: c.order, name: c.name, total: c.total, scores: c.scores, judgeNames: c.judgeNames }; }
+// 出場者を押すと、その人の審査画面がすぐ大画面に出る（2026/12/10 Ryotaさん「選択したら対象者の審査画面が表示され」）
+async function pick(order) {
+  if (stageOpen() && RM.stage.screen === "running" && String(RM.stage.order) !== String(order)) {
+    if (!(await uiConfirm("演出の途中です。止めて、この人を大画面に出しますか？"))) return;
+  }
+  RM.sel = String(order); localStorage.setItem(ID_PREFIX + "sel", RM.sel); renderAll();
+  $("selCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (stageOpen()) { RM.lastPrep = Date.now(); send({ t: "prepare", c: stagePayload(findC(RM.sel)) }); }
+}
+async function sendStart() {
+  if (RM.busy) return;
+  RM.busy = true; renderSel();
+  try {
+    // 押したらすぐ始める。点数は3秒ごとに読んでいる最新の値を使う（押してから読み直すと1〜3秒待たされるため）
+    const c = findC(RM.sel);
+    if (!c) return;
+    if (!c.isComplete) { uiAlert("まだ点数がそろっていません。"); return; }
+    if (startBlocker(c, 0)) return;
+    const ok = send({ t: "start", c: stagePayload(c), cues: (RM.data && RM.data.cues) || {}, ranking: (RM.data && RM.data.ranking) || [] });
+    if (ok) { RM.stage.screen = "running"; RM.shown.add(String(c.order)); localStorage.setItem(ID_PREFIX + "shown", JSON.stringify([...RM.shown])); }
+  } finally { RM.busy = false; renderAll(); }
+}
+async function clearShown() {
+  if (!(await uiConfirm("「演出済み」の印をすべて消しますか？（点数は消えません）"))) return;
+  RM.shown.clear(); localStorage.removeItem(ID_PREFIX + "shown"); RM.sel = null; localStorage.removeItem(ID_PREFIX + "sel"); renderAll();
+}
+
+function renderTop5() {
+  const ranks = (RM.data && RM.data.ranking) || [];
+  let currentRank = 1, currentScore = ranks.length > 0 ? ranks[0].total : -1, tieCount = 0;
+  const rows = [];
+  for (let i = 0; i < ranks.length; i++) {
+    if (ranks[i].total < currentScore) { currentRank += tieCount; currentScore = ranks[i].total; tieCount = 1; } else { tieCount++; }
+    if (currentRank > 5) continue;
+    const ex = rows.find((r) => r.rank === currentRank);
+    if (ex) ex.name += " / " + ranks[i].name; else rows.push({ rank: currentRank, name: ranks[i].name, total: ranks[i].total });
+  }
+  const medals = { 1: "🥇", 2: "🥈", 3: "🥉" };
+  $("top5").innerHTML = rows.length ? rows.map((r) => `<div class="rk"><div>${medals[r.rank] || r.rank + "位"} <b>${esc(r.name)}</b></div><div class="t">${esc(r.total)}</div></div>`).join("") : `<p class="muted">まだ採点結果がありません</p>`;
+}
+function copyJudgeUrls() {
+  const c = contestants()[0];
+  const names = (c && c.judgeNames) || ["審査員1", "審査員2", "審査員3", "審査員4", "審査員5"];
+  let text = "【採点画面URL】\n";
+  for (let i = 1; i <= 5; i++) text += `■ ${names[i - 1] || "審査員" + i}\n${JUDGE_BASE}?view=judge&id=judge${i}\n\n`;
+  navigator.clipboard.writeText(text.trim()).then(() => uiToast("コピーしました")).catch(() => uiAlert("コピーできませんでした。もう一度お試しください。"));
+}
+
+// ================= 起動 =================
+(function boot() {
+  const role = params.get("role");
+  if (role === "stage") stageInit();
+  else if (role === "remote" || params.get("room")) remoteInit();
+  else $("home").classList.remove("hide");
+})();
+</script>
+</body>
+</html>

@@ -260,7 +260,8 @@ const ST = { peer: null, conns: new Set(), ready: false, blocked: false, screen:
 function stageInit() {
   document.body.classList.add("stage-mode");
   // 画面をどこか触ったら（クリック・タップ・キー）：音を出せる状態にし、全画面にする。見た目は何も変わらない
-  ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, onUserTouch, true));
+  // iPad・iPhone の Safari は、指を「離した」とき（touchend・click）でないと音の許可をくれない。押した瞬間（pointerdown）だけでは鳴らない
+  ["pointerdown", "pointerup", "touchend", "click", "keydown"].forEach((ev) => document.addEventListener(ev, onUserTouch, true));
   resizeStage(); addEventListener("resize", resizeStage);
   keepAwake();
   showStandby();

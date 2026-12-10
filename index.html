@@ -493,22 +493,33 @@ async function loadVideos() {
   }
   const items = Object.entries(list).sort((a, b) => a[0].localeCompare(b[0], "ja", { numeric: true }));
   ST.vtotal = items.length; ST.verr = ""; broadcast();
-  for (const [folder, f] of items) {
-    const parts = []; let start = 0, failed = false;
-    while (start < f.size) {
-      let got = null;
-      for (let t = 0; t < 5 && !got; t++) { try { got = await gasGet({ api: "chunk", id: f.id, start }, 90000); } catch (e) { await sleep(2000 * (t + 1)); } }
-      if (!got) { failed = true; break; }
-      const bin = atob(got.data); const u = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-      parts.push(u); start = got.end + 1; ST.vmb += u.length / 1048576; broadcast();
-    }
-    if (failed) { ST.verr = folder + " を取り込めませんでした"; broadcast(); continue; }
-    ST.vids[folder] = { url: URL.createObjectURL(new Blob(parts, { type: f.mimeType || "video/mp4" })) };
-    ST.vdone++;
-    const v = $("stgVideo"); if (!v.getAttribute("src")) v.src = ST.vids[folder].url; // 音を出せる準備（unlockVideo）に使う
+  // 8MBずつのかたまりを、歌う順に並べて4本同時に取りに行く（1本ずつより速い）。1人分そろった人から使える
+  const CH = 8388608, PAR = 4;
+  const files = items.map(([folder, f]) => ({ folder, f, parts: [], left: Math.max(1, Math.ceil(f.size / CH)), failed: false }));
+  const tasks = [];
+  files.forEach(x => { for (let i = 0; i < x.left; i++) tasks.push({ x, i }); });
+  let next = 0;
+  const finish = x => {
+    if (x.failed) { ST.verr = x.folder + " を取り込めませんでした"; broadcast(); return; }
+    ST.vids[x.folder] = { url: URL.createObjectURL(new Blob(x.parts, { type: x.f.mimeType || "video/mp4" })) };
+    x.parts = null; ST.vdone++;
+    const v = $("stgVideo"); if (!v.getAttribute("src")) v.src = ST.vids[x.folder].url; // 音を出せる準備（unlockVideo）に使う
     broadcast();
-  }
+  };
+  const worker = async () => {
+    while (next < tasks.length) {
+      const { x, i } = tasks[next++];
+      if (x.failed) continue;
+      let got = null;
+      for (let t = 0; t < 5 && !got; t++) { try { got = await gasGet({ api: "chunk", id: x.f.id, start: i * CH }, 90000); } catch (e) { await sleep(2000 * (t + 1)); } }
+      if (!got) { x.failed = true; finish(x); continue; }
+      const bin = atob(got.data); const u = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+      x.parts[i] = u; ST.vmb += u.length / 1048576; broadcast();
+      if (--x.left === 0) finish(x);
+    }
+  };
+  await Promise.all(Array.from({ length: PAR }, worker));
 }
 // 動画の音：iPad は、一度画面を触って再生した動画でないと音を出させない。触ったときに音を消して一瞬だけ再生して止めておく
 function unlockVideo() {

@@ -91,6 +91,15 @@
   .jcard input { flex: 1; min-width: 0; padding: 12px; font-size: 26px; border: 2px solid #555; border-radius: 8px; text-align: right; font-weight: bold; background: #000; color: var(--gold); }
   .jcard button { padding: 0 22px; font-size: 18px; border: 0; border-radius: 8px; background: linear-gradient(135deg, #DBB205, #B8860B); color: #000; font-weight: bold; }
   .jcard button:disabled { background: #444; color: #777; }
+  .fm label { display: block; color: var(--gold); font-weight: bold; margin: 14px 0 6px; }
+  .fm input[type=text] { width: 100%; box-sizing: border-box; padding: 12px; font-size: 18px; border: 2px solid #555; border-radius: 8px; background: #000; color: #fff; }
+  .fm .note { font-size: 13px; color: #aaa; margin-top: 4px; }
+  .urlbox { word-break: break-all; background: #111; border: 1px dashed var(--gold-dark); padding: 10px; border-radius: 8px; font-size: 14px; margin: 8px 0; }
+  .ordrow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .ordrow input { width: 80px; padding: 10px; font-size: 18px; border: 2px solid #555; border-radius: 8px; background: #000; color: var(--gold); text-align: right; }
+  .ordrow button { padding: 10px 14px; font-size: 15px; border: 0; border-radius: 8px; background: linear-gradient(135deg, #DBB205, #B8860B); color: #000; font-weight: bold; }
+  .ordrow button.gray { background: #444; color: #ddd; }
+  progress { width: 100%; height: 18px; }
   .jcard .m { font-size: 13px; min-height: 18px; margin-top: 6px; text-align: right; }
 </style>
 </head>
@@ -146,10 +155,13 @@
     <button class="btn btn-success big" id="btnStart" onclick="mainAction()">▶ 演出スタート</button>
     <button class="btn sub hide" id="btnSub" onclick="subAction()"></button>
     <button class="btn sub hide" id="btnSub2" onclick="sub2Action()"></button>
+    <div id="selOrder"></div>
   </div>
   <h3>出場者</h3>
   <p class="muted">押すと選ぶだけ。大画面に出すのは上の「▶ 登場」です。</p>
   <div class="list" id="list"><div class="item muted">読み込み中…</div></div>
+  <h3 style="margin-top:30px">歌唱順が未定の人</h3>
+  <div id="pending" class="muted">読み込み中…</div>
   <h3 style="margin-top:30px">現在のトップ5</h3>
   <div id="top5" class="muted">読み込み中…</div>
   <h3 style="margin-top:30px">審査員用URL</h3>
@@ -163,6 +175,25 @@
   <p class="muted">点数を入れて「送信」を押します。送ったあとも直せます。</p>
   <div id="jList"><p class="muted">読み込み中…</p></div>
   <button class="btn sub" onclick="judgeLoad()">最新にする</button>
+</div>
+
+<!-- エントリー：?role=entry -->
+<div id="entry" class="mobile-container remote hide">
+  <h2><span>爆唱王 エントリー</span></h2>
+  <div id="entForm" class="jcard fm">
+    <label>お名前（本名）</label><input type="text" id="entReal" maxlength="30" autocomplete="name">
+    <label>エントリー名</label><input type="text" id="entName" maxlength="30">
+    <div class="note">大画面に出る名前です。あとから直せます。</div>
+    <button class="btn big" style="margin-top:16px" id="entBtn" onclick="entrySubmit()">エントリーする</button>
+    <div class="m" id="entMsg"></div>
+  </div>
+  <div id="entDone" class="jcard hide"></div>
+</div>
+
+<!-- マイページ：?role=my&e=エントリー番号&k=鍵 -->
+<div id="my" class="mobile-container remote hide">
+  <h2><span id="myTitle">マイページ</span></h2>
+  <div id="myBody"><p class="muted">読み込み中…</p></div>
 </div>
 
 <script src="lib/peerjs.min.js"></script>
@@ -816,6 +847,9 @@ function centerInk(inner) {
 const RM = { peer: null, conn: null, stage: null, lastPong: 0, data: null, dataAt: 0, sel: null, shown: new Set(), busy: false };
 
 function remoteInit() {
+  // 主催者の鍵（&h=）。一度開けばこのスマホに覚えておく。歌唱順を決めるのに使う
+  if (params.get("h")) localStorage.setItem(ID_PREFIX + "host", params.get("h"));
+  RM.h = localStorage.getItem(ID_PREFIX + "host") || "";
   document.body.classList.add("remote-mode");
   $("remote").classList.remove("hide");
   try { JSON.parse(localStorage.getItem(ID_PREFIX + "shown") || "[]").forEach((o) => RM.shown.add(String(o))); } catch (e) {}
@@ -912,6 +946,7 @@ function renderAll() {
     return `<div class="item${String(c.order) === RM.sel ? " sel" : ""}" data-o="${esc(c.order)}"><div><div class="n">${esc(c.order)}. ${esc(c.name)}</div>${song || c.videoFolder ? `<div class="s">${song ? "♪ " + esc(song) : ""}${c.videoFolder ? "（動画あり）" : ""}</div>` : ""}<div class="s">${sc}　合計 ${esc(c.total)}</div></div>${badge}</div>`;
   }).join("") : `<div class="item muted">「出場者」シートに出場者がいません</div>`;
   $("list").querySelectorAll(".item[data-o]").forEach((el) => { el.onclick = () => pick(el.dataset.o); });
+  renderPending();
   renderTop5();
   renderSel();
 }
@@ -925,6 +960,7 @@ function renderSel() {
   const say = $("selSay");
   if (missing.length === 0) { const r = rankOf(c.order); say.className = "say ok"; say.textContent = `5人そろいました。合計 ${c.total}点` + (r ? `・今 ${r.rank}位${r.ties > 1 ? `（同点 ${r.ties}人）` : ""}` : ""); }
   else { say.className = "say wait"; say.textContent = `あと${missing.length}人（${missing.join("・")}）`; }
+  $("selOrder").innerHTML = RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="selOrdIn" value="${esc(c.order)}"><button onclick="setOrderUI(${esc(c.entryNo)}, $('selOrdIn').value)">変える</button><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">未定に戻す</button></div>` : "";
   $("selSong").textContent = [c.artist, c.song].filter(Boolean).join(" / ") + (c.videoFolder ? `（動画：${c.videoFolder}）` : "");
   const st = stageOpen() ? RM.stage : null;
   const same = !!(st && String(st.order) === String(c.order));
@@ -1036,6 +1072,137 @@ function renderTop5() {
   const medals = { 1: "🥇", 2: "🥈", 3: "🥉" };
   $("top5").innerHTML = rows.length ? rows.map((r) => `<div class="rk"><div>${medals[r.rank] || r.rank + "位"} <b>${esc(r.name)}</b></div><div class="t">${esc(r.total)}</div></div>`).join("") : `<p class="muted">まだ採点結果がありません</p>`;
 }
+// ================= 歌唱順（司会・主催者） =================
+function renderPending() {
+  const list = (RM.data && RM.data.pending) || [];
+  if (!list.length) { $("pending").innerHTML = `<p class="muted">いません</p>`; return; }
+  const next = contestants().reduce((m, c) => Math.max(m, Number(c.order) || 0), 0) + 1;
+  $("pending").innerHTML = list.map((p) => {
+    const song = [p.artist, p.song].filter(Boolean).join(" / ");
+    return `<div class="jcard"><div class="hd"><b>未定・No.${esc(p.entryNo)} ${esc(p.name)}</b></div>
+      <div class="muted">${song ? "♪ " + esc(song) : "曲はまだ"}${p.videoFolder ? "（動画あり）" : "（動画まだ）"}</div>
+      ${RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="pend${esc(p.entryNo)}" value="${next}"><button onclick="setOrderUI(${esc(p.entryNo)}, $('pend${esc(p.entryNo)}').value)">決める</button></div>` : `<div class="muted">歌唱順を決めるには、主催者用のURLで開いてください</div>`}</div>`;
+  }).join("");
+}
+async function setOrderUI(entryNo, order) {
+  order = String(order).trim();
+  if (order !== "" && !/^\d+$/.test(order)) { uiAlert("歌唱順は数字で入れてください。"); return; }
+  const taken = order !== "" && contestants().find((c) => String(c.order) === order && String(c.entryNo) !== String(entryNo));
+  if (taken && !(await uiConfirm(`${order}番は ${taken.name} さんです。${order}番から後ろを1つずつずらしますか？`))) return;
+  try { await gasGet({ api: "setOrder", h: RM.h, entry: entryNo, order }, 30000); await refreshData(); }
+  catch (e) { uiAlert(e.gas ? e.message : "送れませんでした。もう一度押してください。"); }
+}
+
+// ================= エントリー・マイページ =================
+function myUrl(no, key) { return `${baseUrl()}?role=my&e=${no}&k=${key}${keepQuery()}`; }
+function entryInit() {
+  document.body.classList.add("remote-mode");
+  $("entry").classList.remove("hide");
+}
+async function entrySubmit() {
+  const real = $("entReal").value.trim(), name = $("entName").value.trim(), m = $("entMsg");
+  if (!real || !name) { m.style.color = "#ff8a8a"; m.textContent = "お名前とエントリー名を入れてください"; return; }
+  $("entBtn").disabled = true; m.style.color = "#9cc8ff"; m.textContent = "送信中…";
+  const req = "e" + Date.now() + Math.random().toString(36).slice(2, 7);
+  let r = null, err = "";
+  for (let t = 0; t < 3 && !r; t++) { try { r = await gasGet({ api: "entry", real, name, req }, 30000); } catch (e) { err = e.gas ? e.message : "送れませんでした"; if (e.gas) break; await sleep(1500); } }
+  $("entBtn").disabled = false;
+  if (!r) { m.style.color = "#ff8a8a"; m.textContent = err; return; }
+  const url = myUrl(r.entryNo, r.key);
+  $("entForm").classList.add("hide");
+  $("entDone").classList.remove("hide");
+  $("entDone").innerHTML = `<div class="hd"><b>エントリーしました（No.${esc(r.entryNo)} ${esc(r.name)}）</b></div>
+    <p>あなた専用のページです。曲名の登録と動画の送信はここからします。<b>このURLは人に教えないでください。</b>ブックマークしておくと便利です。</p>
+    <div class="urlbox">${esc(url)}</div>
+    <button class="btn sub" onclick="copyText('${esc(url)}', this)">URLをコピー</button>
+    <a class="btn big" style="display:block;text-align:center;text-decoration:none;margin-top:10px" href="${esc(url)}">マイページを開く</a>`;
+}
+function copyText(t, btn) {
+  const done = () => { btn.textContent = "コピーしました"; };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, () => {}); else { const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); document.execCommand("copy"); a.remove(); done(); }
+}
+const MY = { e: params.get("e") || "", k: params.get("k") || "", d: null };
+function myInit() {
+  document.body.classList.add("remote-mode");
+  $("my").classList.remove("hide");
+  myLoad();
+}
+async function myLoad() {
+  try { MY.d = await gasGet({ api: "my", e: MY.e, k: MY.k }, 60000); renderMy(); }
+  catch (e) { $("myBody").innerHTML = `<p class="muted">${esc(e.gas ? e.message : "読み込めませんでした。読み込み直してください。")}</p>`; }
+}
+function renderMy() {
+  const d = MY.d;
+  $("myTitle").textContent = `No.${d.entryNo} ${d.name}`;
+  const v = d.video;
+  $("myBody").innerHTML = `
+    <div class="jcard"><div class="hd"><b>歌唱順</b><span>${d.order ? d.order + "番目" : "未定（主催者が決めます）"}</span></div></div>
+    <div class="jcard fm">
+      <div class="hd"><b>名前と曲</b></div>
+      <label>エントリー名（大画面に出る名前）</label><input type="text" id="myName" maxlength="30" value="${esc(d.name)}">
+      <label>アーティスト名</label><input type="text" id="myArtist" maxlength="60" value="${esc(d.artist)}">
+      <label>曲名</label><input type="text" id="mySong" maxlength="60" value="${esc(d.song)}">
+      <button class="btn big" style="margin-top:16px" id="mySave" onclick="mySave()">保存する</button>
+      <div class="m" id="mySaveMsg"></div>
+    </div>
+    <div class="jcard fm">
+      <div class="hd"><b>動画</b><span>${v ? "送信済み" : "まだ"}</span></div>
+      ${v ? `<div class="muted">${esc(v.name)}（${(v.size / 1048576).toFixed(1)}MB）。送り直すと新しい方を使います。</div>` : ""}
+      <label>動画を選ぶ</label><input type="file" id="myFile" accept="video/*">
+      <button class="btn big" style="margin-top:12px" id="myUp" onclick="myUpload()">動画を送る</button>
+      <progress id="myPg" max="1" value="0" class="hide"></progress>
+      <div class="m" id="myUpMsg"></div>
+    </div>
+    <div class="jcard"><div class="hd"><b>大画面での見え方</b></div><div id="myPreview" style="position:relative;width:100%;aspect-ratio:16/9;background:#000 url(intro-bg.jpg) center/cover;border-radius:8px;overflow:hidden"></div></div>`;
+  renderMyPreview();
+  ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", renderMyPreview));
+}
+// 大画面の紹介画面を小さくして見せる（1920×1080 の位置をそのまま縮める）
+function renderMyPreview() {
+  const box = $("myPreview"); if (!box) return;
+  const w = box.clientWidth || 320, sc = w / 1920;
+  const one = (r, max, text) => `<div style="position:absolute;left:${r.left * sc}px;top:${r.top * sc}px;width:${r.width * sc}px;height:${r.height * sc}px;display:flex;align-items:center;justify-content:center;font-weight:900;white-space:nowrap;overflow:hidden;font-size:${Math.max(8, Math.min(max, r.height * 0.8) * sc)}px;background:linear-gradient(180deg,#fff6c8,#f2c94c 45%,#b8860b);-webkit-background-clip:text;background-clip:text;color:transparent">${esc(text)}</div>`;
+  box.innerHTML = one(INTRO_RECTS.name, 60, $("myName").value) + one(INTRO_RECTS.artist, 120, $("myArtist").value) + one(INTRO_RECTS.song, 125, $("mySong").value);
+}
+async function mySave() {
+  const m = $("mySaveMsg"), name = $("myName").value.trim();
+  if (!name) { m.style.color = "#ff8a8a"; m.textContent = "エントリー名を入れてください"; return; }
+  $("mySave").disabled = true; m.style.color = "#9cc8ff"; m.textContent = "保存中…";
+  try {
+    await gasGet({ api: "myUpdate", e: MY.e, k: MY.k, name, artist: $("myArtist").value.trim(), song: $("mySong").value.trim() }, 30000);
+    m.style.color = "#7CFC9A"; m.textContent = "保存しました";
+    MY.d.name = name; MY.d.artist = $("myArtist").value.trim(); MY.d.song = $("mySong").value.trim(); $("myTitle").textContent = `No.${MY.d.entryNo} ${name}`;
+  } catch (e) { m.style.color = "#ff8a8a"; m.textContent = e.gas ? e.message : "保存できませんでした。もう一度押してください。"; }
+  finally { $("mySave").disabled = false; }
+}
+// 動画は GAS を通さず、ドライブへ直接 8MB ずつ送る。GAS は「この人のフォルダに1本だけ入れてよい送り先」を作るだけ
+async function myUpload() {
+  const f = $("myFile").files[0], m = $("myUpMsg"), pg = $("myPg");
+  if (!f) { m.style.color = "#ff8a8a"; m.textContent = "動画を選んでください"; return; }
+  $("myUp").disabled = true; pg.classList.remove("hide"); pg.value = 0; m.style.color = "#9cc8ff"; m.textContent = "準備中…";
+  try {
+    const s = await gasGet({ api: "uploadStart", e: MY.e, k: MY.k, name: f.name, size: f.size, type: f.type || "video/mp4", origin: location.origin }, 60000);
+    const CH = 8 * 1024 * 1024; let pos = 0, done = null;
+    while (!done) {
+      const end = Math.min(pos + CH, f.size); let ok = false;
+      for (let t = 0; t < 5 && !ok; t++) {
+        try {
+          const r = await fetch(s.url, { method: "PUT", headers: { "Content-Range": `bytes ${pos}-${end - 1}/${f.size}` }, body: f.slice(pos, end) });
+          if (r.status === 308) { pos = end; ok = true; }
+          else if (r.status === 200 || r.status === 201) { done = await r.json(); ok = true; }
+          else throw new Error("status " + r.status);
+        } catch (e) { await sleep(2000 * (t + 1)); }
+      }
+      if (!ok) throw new Error("途中で止まりました。電波のよいところで、もう一度送ってください。");
+      const v = done ? f.size : pos; pg.value = v / f.size; m.textContent = `送信中 ${Math.round(v / f.size * 100)}%（${(v / 1048576).toFixed(0)} / ${(f.size / 1048576).toFixed(0)}MB）`;
+    }
+    await gasGet({ api: "uploadCheck", e: MY.e, k: MY.k, id: done.id }, 30000);
+    m.style.color = "#7CFC9A"; m.textContent = "送信しました";
+    setTimeout(myLoad, 1500);
+  } catch (e) { m.style.color = "#ff8a8a"; m.textContent = e.message || "送れませんでした"; }
+  finally { $("myUp").disabled = false; }
+}
+
 // ================= 審査員（スマホ） =================
 // ?role=judge&j=番号&k=合言葉。合言葉はスプシ「審査員」シートにある。点数は「出場者」シートの点数①〜⑤へ GAS が書く
 const JG = { j: params.get("j") || "", k: params.get("k") || "", data: null };
@@ -1091,6 +1258,8 @@ async function judgeSubmit(card) {
   const role = params.get("role");
   if (role === "stage") { stageInit(); showStartCover(); }
   else if (role === "judge") judgeInit();
+  else if (role === "entry") entryInit();
+  else if (role === "my") myInit();
   else if (role === "remote" || params.get("room")) remoteInit();
   else $("home").classList.remove("hide");
 })();

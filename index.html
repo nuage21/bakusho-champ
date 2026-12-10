@@ -127,6 +127,7 @@
   </div>
 </div>
 <audio id="bgm-audio" preload="auto"></audio>
+<audio id="intro-audio" preload="auto" src="intro.mp3"></audio>
 <video id="stgVideo" playsinline preload="auto"></video>
 
 <!-- 司会（スマホ） -->
@@ -296,7 +297,7 @@ function requestFs() {
 // ・Edge でこのサイトの「メディアの自動再生」を許可していれば、触らなくても鳴る
 // ・許可していなければ、大画面をどこか1回触れば鳴るようになる。鳴らせない状態はスマホに知らせる
 // 音を鳴らすのは演出スタートの1か所だけ（playBgm）
-const AU = { ac: null, buf: null, src: null, el: null, elOk: false };
+const AU = { ac: null, buf: null, src: null, el: null, elOk: false, ibuf: null, isrc: null, iel: null };
 function audioInit() {
   try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {} // iPhone・iPad の消音の設定でも鳴らす（Safari 16.4〜）
   try { AU.ac = new (window.AudioContext || window.webkitAudioContext)(); AU.ac.onstatechange = audioState; } catch (e) {}
@@ -307,6 +308,14 @@ function audioInit() {
       AU.buf = await new Promise((res, rej) => { const p = AU.ac.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
     } catch (e) {}
     tryResume(); audioState();
+  })();
+  // 紹介画面の登場音楽（Keynote の録画から切り出した intro.mp3）
+  AU.iel = $("intro-audio");
+  (async () => {
+    try {
+      const ab = await (await fetch("intro.mp3")).arrayBuffer();
+      AU.ibuf = await new Promise((res, rej) => { const p = AU.ac.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+    } catch (e) {}
   })();
 }
 function tryResume() {
@@ -326,6 +335,11 @@ function onUserTouch() {
     const p = AU.el.play();
     if (p && p.then) p.then(() => { AU.el.pause(); try { AU.el.currentTime = 0; } catch (e) {} AU.el.muted = false; AU.elOk = true; audioState(); }, () => { AU.el.muted = false; });
   }
+  if (AU.iel && AU.iel.paused && !AU.isrc && !AU.ielOk) {
+    AU.iel.muted = true;
+    const p = AU.iel.play();
+    if (p && p.then) p.then(() => { AU.iel.pause(); try { AU.iel.currentTime = 0; } catch (e) {} AU.iel.muted = false; AU.ielOk = true; }, () => { AU.iel.muted = false; });
+  }
   unlockVideo();
   requestFs(); keepAwake();
   setTimeout(audioState, 300);
@@ -343,6 +357,20 @@ function playBgm() {
     const p = AU.el.play();
     if (p && p.then) p.then(() => { AU.elOk = true; audioState(); }, () => { ST.blocked = true; broadcast(); });
   }
+}
+function playIntroMusic() {
+  stopIntroMusic();
+  tryResume();
+  if (AU.ac && AU.ibuf && AU.ac.state === "running") {
+    const s = AU.ac.createBufferSource(); s.buffer = AU.ibuf; s.connect(AU.ac.destination); s.start(0); AU.isrc = s;
+    return;
+  }
+  if (AU.iel) { AU.iel.muted = false; try { AU.iel.currentTime = 0; } catch (e) {} const p = AU.iel.play(); if (p && p.catch) p.catch(() => { ST.blocked = true; broadcast(); }); }
+}
+function stopIntroMusic() {
+  try { if (AU.isrc) AU.isrc.stop(); } catch (e) {}
+  AU.isrc = null;
+  if (AU.iel && !AU.iel.paused) { AU.iel.pause(); try { AU.iel.currentTime = 0; } catch (e) {} }
 }
 function stopBgm() {
   try { if (AU.src) AU.src.stop(); } catch (e) {}
@@ -473,6 +501,8 @@ function showIntro(c) {
   $("intro-name").innerHTML = introHtml(INTRO_RECTS.name, 60, c.name);
   $("intro-artist").innerHTML = introHtml(INTRO_RECTS.artist, 120, c.artist);
   $("intro-song").innerHTML = introHtml(INTRO_RECTS.song, 125, c.song);
+  playIntroMusic();
+  if (c.videoFolder) prepareVideoAudio(c.videoFolder);
   $("screen-intro").style.display = "block";
   ST.screen = "intro";
   resizeStage();
@@ -481,6 +511,7 @@ function showIntro(c) {
 
 // ---- 本人の動画：開いたときに GAS から 8MB ずつ取り込み、iPad の中に持っておく（本番中は通信しない） ----
 function hideVideo() {
+  stopIntroMusic(); stopVideoAudio();
   const v = $("stgVideo"); if (!v) return;
   v.onended = null; v.classList.remove("on"); ST.vblocked = false;
   try { v.pause(); } catch (e) {}
@@ -524,24 +555,59 @@ async function loadVideos() {
 // 動画の音：iPad は、一度画面を触って再生した動画でないと音を出させない。触ったときに音を消して一瞬だけ再生して止めておく
 function unlockVideo() {
   const v = $("stgVideo"); if (!v || !v.getAttribute("src")) return;
-  if (v.classList.contains("on")) { if (v.muted) { v.muted = false; ST.vblocked = false; ST.vidOk = true; broadcast(); } return; }
+  if (v.classList.contains("on")) { if (v.muted && ST.vblocked) { v.muted = false; ST.vblocked = false; ST.vidOk = true; broadcast(); } return; }
   if (ST.vidOk) return;
   v.muted = true;
   const p = v.play();
   if (p && p.then) p.then(() => { if (!v.classList.contains("on")) { v.pause(); try { v.currentTime = 0; } catch (e) {} } v.muted = false; ST.vidOk = true; broadcast(); }, () => { v.muted = false; });
 }
-function playVideo(c) {
+// 動画の音：iPad は「触ってから再生した動画」でないと音を出させない。そこで動画は音を消して流し、
+// 音だけを Web Audio（演出の音と同じ仕組み。大画面を1回触れば鳴る）で同時に鳴らす。
+// 音は紹介画面を出したときに、その人の動画から取り出しておく（1人分だけ持つ）
+const VA = { folder: null, buf: null, busy: null, src: null };
+function prepareVideoAudio(folder) {
+  const item = ST.vids[folder];
+  if (!item || !AU.ac) return Promise.resolve(null);
+  if (VA.folder === folder && (VA.buf || VA.busy)) return VA.busy || Promise.resolve(VA.buf);
+  VA.folder = folder; VA.buf = null;
+  VA.busy = (async () => {
+    try {
+      const ab = await (await fetch(item.url)).arrayBuffer();
+      const buf = await new Promise((res, rej) => { const p = AU.ac.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+      if (VA.folder === folder) VA.buf = buf;
+      return buf;
+    } catch (e) { return null; } finally { if (VA.folder === folder) VA.busy = null; }
+  })();
+  return VA.busy;
+}
+function stopVideoAudio() { try { if (VA.src) VA.src.stop(); } catch (e) {} VA.src = null; }
+async function playVideo(c) {
   const item = ST.vids[c.videoFolder];
   if (!item) { prepareStage(c); ST.screen = "judge"; return; }
-  stopBgm();
+  stopBgm(); stopIntroMusic(); stopVideoAudio();
   const v = $("stgVideo");
-  v.onended = null;
+  v.onended = null; v.onplaying = null;
   if (v.getAttribute("src") !== item.url) v.src = item.url;
-  v.muted = false;
   try { v.currentTime = 0; } catch (e) {}
   v.classList.add("on");
-  ST.screen = "video"; ST.order = c.order;
-  v.onended = () => { prepareStage(c); ST.screen = "judge"; broadcast(); };
+  ST.screen = "video"; ST.order = c.order; ST.vblocked = false; broadcast();
+  v.onended = () => { stopVideoAudio(); prepareStage(c); ST.screen = "judge"; broadcast(); };
+  tryResume();
+  let buf = null;
+  try { buf = await Promise.race([prepareVideoAudio(c.videoFolder), sleep(8000).then(() => null)]); } catch (e) {}
+  if (ST.screen !== "video" || v.getAttribute("src") !== item.url) return; // 待つ間に別の操作が来た
+  if (buf && AU.ac && AU.ac.state === "running") {
+    v.muted = true;
+    v.onplaying = () => {
+      v.onplaying = null; stopVideoAudio();
+      const s = AU.ac.createBufferSource(); s.buffer = buf; s.connect(AU.ac.destination);
+      s.start(0, Math.max(0, v.currentTime || 0)); VA.src = s;
+    };
+    const p = v.play(); if (p && p.catch) p.catch(() => {});
+    return;
+  }
+  // 音を取り出せなかったとき：これまでどおり動画そのものの音で流す
+  v.muted = false;
   const p = v.play();
   // 音つきで再生できないときは、音を消して流し、司会に「大画面を1回タップ」と知らせる（タップで音が出る）
   if (p && p.catch) p.catch(() => { ST.vblocked = true; v.muted = true; const q = v.play(); if (q && q.catch) q.catch(() => {}); broadcast(); });

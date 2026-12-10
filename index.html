@@ -1089,7 +1089,11 @@ async function setOrderUI(entryNo, order) {
   if (order !== "" && !/^\d+$/.test(order)) { uiAlert("歌唱順は数字で入れてください。"); return; }
   const taken = order !== "" && contestants().find((c) => String(c.order) === order && String(c.entryNo) !== String(entryNo));
   if (taken && !(await uiConfirm(`${order}番は ${taken.name} さんです。${order}番から後ろを1つずつずらしますか？`))) return;
-  try { await gasGet({ api: "setOrder", h: RM.h, entry: entryNo, order }, 30000); await refreshData(); }
+  try {
+    await gasGet({ api: "setOrder", h: RM.h, entry: entryNo, order }, 30000);
+    while (fetching) await sleep(200); // 3秒ごとの読み込みの途中だと古い内容が出るので、終わるのを待ってから読み直す
+    await refreshData();
+  }
   catch (e) { uiAlert(e.gas ? e.message : "送れませんでした。もう一度押してください。"); }
 }
 

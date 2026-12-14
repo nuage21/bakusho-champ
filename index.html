@@ -1079,7 +1079,7 @@ function renderPending() {
   const next = contestants().reduce((m, c) => Math.max(m, Number(c.order) || 0), 0) + 1;
   $("pending").innerHTML = list.map((p) => {
     const song = [p.artist, p.song].filter(Boolean).join(" / ");
-    return `<div class="jcard"><div class="hd"><b>未定・No.${esc(p.entryNo)} ${esc(p.name)}</b></div>
+    return `<div class="jcard"><div class="hd"><b>未定　${esc(p.name)}</b></div>
       <div class="muted">${song ? "♪ " + esc(song) : "曲はまだ"}${p.videoFolder ? "（動画あり）" : "（動画まだ）"}</div>
       ${RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="pend${esc(p.entryNo)}" value="${next}"><button onclick="setOrderUI(${esc(p.entryNo)}, $('pend${esc(p.entryNo)}').value)">決める</button></div>` : `<div class="muted">歌唱順を決めるには、主催者用のURLで開いてください</div>`}</div>`;
   }).join("");
@@ -1115,7 +1115,7 @@ async function entrySubmit() {
   const url = myUrl(r.entryNo, r.key);
   $("entForm").classList.add("hide");
   $("entDone").classList.remove("hide");
-  $("entDone").innerHTML = `<div class="hd"><b>エントリーしました（No.${esc(r.entryNo)} ${esc(r.name)}）</b></div>
+  $("entDone").innerHTML = `<div class="hd"><b>エントリーしました（${esc(r.name)}）</b></div>
     <p>あなた専用のページです。曲名の登録と動画の送信はここからします。<b>このURLは人に教えないでください。</b>ブックマークしておくと便利です。</p>
     <div class="urlbox">${esc(url)}</div>
     <button class="btn sub" onclick="copyText('${esc(url)}', this)">URLをコピー</button>
@@ -1137,7 +1137,7 @@ async function myLoad() {
 }
 function renderMy() {
   const d = MY.d;
-  $("myTitle").textContent = `No.${d.entryNo} ${d.name}`;
+  $("myTitle").textContent = d.name; // エントリー番号は歌唱順と取り違えやすいので出さない（2026/12/11 Ryotaさん）
   const v = d.video;
   $("myBody").innerHTML = `
     <div class="jcard"><div class="hd"><b>歌唱順</b><span>${d.order ? d.order + "番目" : "未定（主催者が決めます）"}</span></div></div>
@@ -1152,22 +1152,25 @@ function renderMy() {
     <div class="jcard fm">
       <div class="hd"><b>動画</b><span>${v ? "送信済み" : "まだ"}</span></div>
       ${v ? `<div class="muted">${esc(v.name)}（${(v.size / 1048576).toFixed(1)}MB）。送り直すと新しい方を使います。</div>` : ""}
-      <label>動画を選ぶ</label><input type="file" id="myFile" accept="video/*">
+      <input type="file" id="myFile" accept="video/*" style="display:none" onchange="$('myFileName').textContent = this.files[0] ? this.files[0].name + '（' + (this.files[0].size / 1048576).toFixed(1) + 'MB）' : 'まだ選んでいません'">
+      <button class="btn sub" style="margin-top:12px" onclick="$('myFile').click()">動画を選ぶ</button>
+      <div class="note" id="myFileName" style="word-break:break-all">まだ選んでいません</div>
       <button class="btn big" style="margin-top:12px" id="myUp" onclick="myUpload()">動画を送る</button>
       <progress id="myPg" max="1" value="0" class="hide"></progress>
       <div class="m" id="myUpMsg"></div>
     </div>
-    <div class="jcard"><div class="hd"><b>大画面での見え方</b></div><div id="myPreview" style="position:relative;width:100%;aspect-ratio:16/9;background:#000 url(intro-bg.jpg) center/cover;border-radius:8px;overflow:hidden"></div></div>`;
+    <div class="jcard"><div class="hd"><b>大画面での見え方</b></div><div id="myPreview" style="position:relative;width:100%;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#000"><div id="myPrevIn" style="position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:#000 url(intro-bg.jpg) center / cover no-repeat"></div></div></div>`;
   renderMyPreview();
   ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", renderMyPreview));
 }
-// 大画面の紹介画面を小さくして見せる（1920×1080 の位置をそのまま縮める）
+// 大画面の紹介画面を小さくして見せる。大画面と同じ部品（1920×1080 の紹介画面・文字を枠に収める処理）を、そのまま縮めて使う
 function renderMyPreview() {
-  const box = $("myPreview"); if (!box) return;
-  const w = box.clientWidth || 320, sc = w / 1920;
-  const one = (r, max, text) => `<div style="position:absolute;left:${r.left * sc}px;top:${r.top * sc}px;width:${r.width * sc}px;height:${r.height * sc}px;display:flex;align-items:center;justify-content:center;font-weight:900;white-space:nowrap;overflow:hidden;font-size:${Math.max(8, Math.min(max, r.height * 0.8) * sc)}px;background:linear-gradient(180deg,#fff6c8,#f2c94c 45%,#b8860b);-webkit-background-clip:text;background-clip:text;color:transparent">${esc(text)}</div>`;
-  box.innerHTML = one(INTRO_RECTS.name, 60, $("myName").value) + one(INTRO_RECTS.artist, 120, $("myArtist").value) + one(INTRO_RECTS.song, 125, $("mySong").value);
+  const box = $("myPreview"), inn = $("myPrevIn"); if (!box || !inn) return;
+  inn.style.transform = `scale(${(box.clientWidth || 320) / 1920})`;
+  inn.innerHTML = introHtml(INTRO_RECTS.name, 60, $("myName").value.trim()) + introHtml(INTRO_RECTS.artist, 120, $("myArtist").value.trim()) + introHtml(INTRO_RECTS.song, 125, $("mySong").value.trim());
+  inn.querySelectorAll(".jfit").forEach((b) => { fitBox(b); centerInk(b.querySelector(".rk-fit-in")); });
 }
+addEventListener("resize", () => { if (MY.d) renderMyPreview(); });
 async function mySave() {
   const m = $("mySaveMsg"), name = $("myName").value.trim();
   if (!name) { m.style.color = "#ff8a8a"; m.textContent = "エントリー名を入れてください"; return; }
@@ -1175,7 +1178,7 @@ async function mySave() {
   try {
     await gasGet({ api: "myUpdate", e: MY.e, k: MY.k, name, artist: $("myArtist").value.trim(), song: $("mySong").value.trim() }, 30000);
     m.style.color = "#7CFC9A"; m.textContent = "保存しました";
-    MY.d.name = name; MY.d.artist = $("myArtist").value.trim(); MY.d.song = $("mySong").value.trim(); $("myTitle").textContent = `No.${MY.d.entryNo} ${name}`;
+    MY.d.name = name; MY.d.artist = $("myArtist").value.trim(); MY.d.song = $("mySong").value.trim(); $("myTitle").textContent = name;
   } catch (e) { m.style.color = "#ff8a8a"; m.textContent = e.gas ? e.message : "保存できませんでした。もう一度押してください。"; }
   finally { $("mySave").disabled = false; }
 }

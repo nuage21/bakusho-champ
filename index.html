@@ -100,6 +100,13 @@
   .ordrow input { flex: 1 1 0; width: 0; min-width: 32px; max-width: 120px; padding: 10px 8px; font-size: 18px; border: 2px solid #555; border-radius: 8px; background: #000; color: var(--gold); text-align: right; }
   .ordrow button { flex: none; white-space: nowrap; padding: 10px 12px; font-size: 15px; border: 0; border-radius: 8px; background: linear-gradient(135deg, #DBB205, #B8860B); color: #000; font-weight: bold; }
   .ordrow button.gray { background: #444; color: #ddd; }
+  /* トップページの一覧（開く・URLをコピー） */
+  .item.pg { cursor: default; }
+  .item.pg > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .item .no { color: #ffd84d; }
+  .acts { flex: none; display: flex; gap: 8px; }
+  .acts a, .acts button { box-sizing: border-box; padding: 9px 12px; font-size: 14px; font-weight: bold; line-height: 1.3; font-family: inherit; white-space: nowrap; border: 0; border-radius: 8px; background: linear-gradient(135deg, #DBB205, #B8860B); color: #000; text-decoration: none; }
+  .acts button { background: #444; color: #ddd; }
   progress { width: 100%; height: 18px; }
   .jcard .m { font-size: 13px; min-height: 18px; margin-top: 6px; text-align: right; }
 </style>
@@ -110,10 +117,17 @@
 <div id="home" class="mobile-container hide">
   <h3>爆唱王</h3>
   <button class="btn big" onclick="go('stage')">大画面で開く（全画面）</button>
-  <p class="muted">会場に映す端末で開きます。炎の背景で待ち、司会のスマホで選んだものがそのまま映ります。</p>
-  <div style="height:16px"></div>
   <button class="btn sub big" onclick="go('remote')">司会（スマホ）で開く</button>
-  <p class="muted">このページをブックマークしておくと、次から直接開けます。</p>
+
+  <h3 style="margin-top:30px">エントリー</h3>
+  <div class="list"><div class="item pg"><div class="n">エントリーページ</div><div class="acts" id="homeEntry"></div></div></div>
+  <div id="homeHost" class="hide">
+    <h3 style="margin-top:30px">出場者のページ</h3>
+    <div class="list" id="homeMembers"><div class="item pg muted">読み込み中…</div></div>
+    <h3 style="margin-top:30px">審査員のページ</h3>
+    <button class="btn sub" onclick="copyJudgeUrls()">📋 全員のURLをまとめてコピー</button>
+    <div class="list" id="homeJudges" style="margin-top:14px"></div>
+  </div>
 </div>
 
 <!-- 大画面（iPad）：演出は GAS 版の Control.html の演出画面と同じ作り -->
@@ -849,8 +863,7 @@ const RM = { peer: null, conn: null, stage: null, lastPong: 0, data: null, dataA
 
 function remoteInit() {
   // 主催者の鍵（&h=）。一度開けばこのスマホに覚えておく。歌唱順を決めるのに使う
-  if (params.get("h")) localStorage.setItem(ID_PREFIX + "host", params.get("h"));
-  RM.h = localStorage.getItem(ID_PREFIX + "host") || "";
+  loadHostKey();
   document.body.classList.add("remote-mode");
   $("remote").classList.remove("hide");
   try { JSON.parse(localStorage.getItem(ID_PREFIX + "shown") || "[]").forEach((o) => RM.shown.add(String(o))); } catch (e) {}
@@ -1074,13 +1087,14 @@ function renderTop5() {
   $("top5").innerHTML = rows.length ? rows.map((r) => `<div class="rk"><div>${medals[r.rank] || r.rank + "位"} <b>${esc(r.name)}</b></div><div class="t">${esc(r.total)}</div></div>`).join("") : `<p class="muted">まだ採点結果がありません</p>`;
 }
 // 審査員5人分のURLをまとめてコピーする（そのままオープンチャットに貼る。文面は前のアプリと同じ）
+function judgeUrl(i) { return `${baseUrl()}?role=judge&j=${i}${keepQuery()}`; }
+function judgeNames() { return HOME.judgeNames || (contestants()[0] || {}).judgeNames || null; }
 function judgeUrlsText() {
-  const names = contestants()[0].judgeNames || [];
-  const base = location.origin + location.pathname;
-  return "【採点画面URL】\n" + [1, 2, 3, 4, 5].map((i) => `■ ${names[i - 1] || "審査員" + i}\n${base}?role=judge&j=${i}`).join("\n\n");
+  const names = judgeNames();
+  return "【採点画面URL】\n" + [1, 2, 3, 4, 5].map((i) => `■ ${names[i - 1] || "審査員" + i}\n${judgeUrl(i)}`).join("\n\n");
 }
 function copyJudgeUrls() {
-  if (!contestants().length) { uiAlert("データを読み込み中です。少し待ってからもう一度押してください。"); return; }
+  if (!judgeNames()) { uiAlert("データを読み込み中です。少し待ってからもう一度押してください。"); return; }
   navigator.clipboard.writeText(judgeUrlsText()).then(() => uiToast("コピーしました"), () => uiAlert("コピーできませんでした。もう一度押してください。"));
 }
 
@@ -1107,6 +1121,40 @@ async function setOrderUI(entryNo, order) {
     await refreshData();
   }
   catch (e) { uiAlert(e.gas ? e.message : "送れませんでした。もう一度押してください。"); }
+}
+
+// ================= トップページ =================
+// 主催者は、ここから全員のページへ行ける（URLを忘れた人には「URLをコピー」で送り直す）。2026/12/23 Ryotaさん
+// 出場者と審査員の一覧は、主催者用のURL（&h=）を一度開いた端末にだけ出す
+const HOME = { judgeNames: null };
+function loadHostKey() {
+  if (params.get("h")) localStorage.setItem(ID_PREFIX + "host", params.get("h"));
+  RM.h = localStorage.getItem(ID_PREFIX + "host") || "";
+}
+function actsHtml(url) { return `<a href="${esc(url)}">開く</a><button data-u="${esc(url)}" onclick="copyUrl(this.dataset.u)">URLをコピー</button>`; }
+function copyUrl(u) { navigator.clipboard.writeText(u).then(() => uiToast("コピーしました"), () => uiAlert("コピーできませんでした。もう一度押してください。")); }
+function homeInit() {
+  document.body.classList.add("remote-mode");
+  $("home").classList.remove("hide");
+  loadHostKey();
+  $("homeEntry").innerHTML = actsHtml(`${baseUrl()}?role=entry${keepQuery()}`);
+  if (!RM.h) return;
+  $("homeHost").classList.remove("hide");
+  homeLoad();
+}
+async function homeLoad() {
+  try {
+    const d = await gasGet({ api: "members", h: RM.h }, 60000);
+    HOME.judgeNames = d.judgeNames;
+    $("homeMembers").innerHTML = d.members.map((m) => {
+      const song = [m.artist, m.song].filter(Boolean).join(" / ");
+      const no = (t) => `<span class="no">${t}</span>`;
+      return `<div class="item pg"><div><div class="n">${m.order ? esc(m.order) + ". " : ""}${esc(m.name)}</div>${m.real ? `<div class="s">${esc(m.real)}</div>` : ""}<div class="s">${song ? "♪ " + esc(song) : no("曲まだ")}</div><div class="s">${m.hasVideo ? "動画あり" : no("動画まだ")}${m.order ? "" : "　" + no("歌唱順 未定")}</div></div><div class="acts">${actsHtml(myUrl(m.entryNo, m.key))}</div></div>`;
+    }).join("") || `<div class="item pg muted">まだいません</div>`;
+    $("homeJudges").innerHTML = [1, 2, 3, 4, 5].map((i) => `<div class="item pg"><div class="n">${esc(d.judgeNames[i - 1] || "審査員" + i)}</div><div class="acts">${actsHtml(judgeUrl(i))}</div></div>`).join("");
+  } catch (e) {
+    $("homeMembers").innerHTML = `<div class="item pg"><div class="s">${esc(e.gas ? e.message : "読み込めませんでした")}</div><div class="acts"><button onclick="homeLoad()">もう一度</button></div></div>`;
+  }
 }
 
 // ================= エントリー・マイページ =================
@@ -1280,7 +1328,7 @@ async function judgeSubmit(card) {
   else if (role === "entry") entryInit();
   else if (role === "my") myInit();
   else if (role === "remote" || params.get("room")) remoteInit();
-  else $("home").classList.remove("hide");
+  else homeInit();
 })();
 </script>
 </body>

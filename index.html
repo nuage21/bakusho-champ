@@ -102,6 +102,9 @@
   .jcard { border: 1px solid var(--gold-dark); border-radius: 12px; padding: 14px; margin-bottom: 14px; background: rgba(40,0,0,.6); }
   .jcard .hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
   .jcard .hd b { color: var(--gold); font-size: 20px; }
+  .slide { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #000; }
+  .slide > div { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; background: #000 center / cover no-repeat; }
+  .sltitle { color: var(--gold); font-size: 20px; font-weight: bold; margin-bottom: 10px; }
   .jcard label.sw { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; padding: 12px; border: 1px solid #555; border-radius: 8px; color: #fff; font-size: 16px; font-weight: bold; white-space: nowrap; }
   .jcard label.sw input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #DBB205; }
   .jcard .row2 { display: flex; gap: 10px; }
@@ -616,6 +619,11 @@ function introHtml(r, max, text) { return text ? jfitHtml(r, max, text).replace(
 // 採点画面とランキングに出す名前：動画の後の名前があれば、それ（サプライズ乱入で名前が変わる人のため）
 function lastName(c) { return (c.after && c.after[0]) || c.name; }
 function slideText(c, after) { return (after ? c.after : c.before) || [c.name, c.artist, c.song]; }
+function drawSlide(box, tx) {
+  box.style.backgroundImage = tx[0] ? "url(intro-bg.jpg)" : "url(flame-bg.jpg)"; // 名前が空なら、枠も出さない
+  box.innerHTML = [["name", 60], ["artist", 120], ["song", 125]].map(([k, max], i) => `<div class="intro-box">${introHtml(INTRO_RECTS[k], max, tx[i])}</div>`).join("");
+  box.querySelectorAll(".jfit").forEach((b) => { fitBox(b); centerInk(b.querySelector(".rk-fit-in")); });
+}
 function showIntro(c, silent, cut, after) {
   const tx = slideText(c, after);
   const fade = cut ? null : ghost();
@@ -1104,7 +1112,7 @@ function renderSel() {
   else { say.className = "say wait"; say.innerHTML = nb(`あと${missing.length}人：`) + missing.map((n, i) => nb(n + (i < missing.length - 1 ? "・" : ""))).join(""); }
   setHtml("selOrder", RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="selOrdIn" value="${esc(c.order)}"><button onclick="setOrderUI(${esc(c.entryNo)}, $('selOrdIn').value)">変える</button><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">未定に戻す</button></div>` : "");
   $("selSong").innerHTML = (c.artist || c.song ? songHtml(c.artist, c.song) : "") + (c.videoFolder ? nb("（動画あり）") : "");
-  setHtml("selAlt", [["動画の前", c.before], ["動画の後", c.after]].filter((x) => x[1]).map((x) => `<div>${nb(x[0] + "：")}${x[1].map((t, i) => nb((t || "（なし）") + (i < 2 ? " /" : ""))).join(" ")}</div>`).join(""));
+  setHtml("selAlt", [["登場時", c.before], ["歌唱後", c.after]].filter((x) => x[1]).map((x) => `<div>${nb(x[0] + "：")}${x[1].map((t, i) => nb((t || "（なし）") + (i < 2 ? " /" : ""))).join(" ")}</div>`).join(""));
   const st = stageOpen() ? RM.stage : null;
   const same = !!(st && String(st.order) === String(c.order));
   const main = $("btnStart"), sub = $("btnSub"), sub2 = $("btnSub2");
@@ -1396,20 +1404,22 @@ function renderMy() {
       <div class="m" id="myUpMsg"></div>
     </div>
     <div class="jcard fm">
-      <div class="hd"><b>動画の前と後の文字</b></div>
-      ${SLIDES.map((x) => `<label class="sw"><input type="checkbox" id="${x.k}On" ${d[x.k] ? "checked" : ""} onchange="slideToggle('${x.k}')">${x.t}の文字を変える</label>
+      ${SLIDES.map((x, n) => `<div class="sltitle"${n ? ' style="margin-top:28px"' : ""}>${x.t}</div>
+      <div class="slide" id="${x.k}Pic"><div></div></div>
+      <label class="sw"><input type="checkbox" id="${x.k}On" ${d[x.k] ? "checked" : ""} onchange="slideToggle('${x.k}')">このスライドの文字を変える</label>
       <div id="${x.k}Box" class="${d[x.k] ? "" : "hide"}">${[x.k === "after" ? "名前（採点画面とランキングにも出ます）" : "名前", "アーティスト名", "曲名"].map((t, i) => `<label>${t}</label><input type="text" id="${x.k}${i}" maxlength="60" placeholder="空けると出ません" value="${esc((d[x.k] || [])[i] || "")}">`).join("")}</div>`).join("")}
       <button class="btn big" style="margin-top:16px" id="mySave2" onclick="mySave()">保存する</button>
       <div class="m" id="mySaveMsg2"></div>
     </div>
-    <div class="jcard"><div class="hd"><b>大画面での見え方</b></div><div id="myPreview"></div><div id="myOps"></div>
+    <div class="jcard"><div class="hd"><b>演出を確認する</b></div><div id="myPreview"></div><div id="myOps"></div>
       <p class="muted" style="margin:10px 0 0"><span class="nb">本番の操作は主催者。</span><span class="nb">点数と順位は見本です</span></p></div>`;
   demoMount();
   fitLines($("my"));
-  ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", () => demoEdit(false)));
-  SLIDES.forEach((x) => [0, 1, 2].forEach((i) => $(x.k + i).addEventListener("input", () => demoEdit(x.k === "after"))));
+  ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", renderSlides));
+  SLIDES.forEach((x) => [0, 1, 2].forEach((i) => $(x.k + i).addEventListener("input", renderSlides)));
+  renderSlides();
 }
-const SLIDES = [{ k: "before", t: "動画の前" }, { k: "after", t: "動画の後" }];
+const SLIDES = [{ k: "before", t: "登場時スライド" }, { k: "after", t: "歌唱後スライド" }];
 // 変えないとき、または名前・アーティスト名・曲名と同じときは null（あとで曲名を直したら、一緒に変わるように）
 function slideVal(k) {
   if (!$(k + "On").checked) return null;
@@ -1420,12 +1430,16 @@ function slideToggle(k) {
   const on = $(k + "On").checked;
   $(k + "Box").classList.toggle("hide", !on);
   if (on && ![0, 1, 2].some((i) => $(k + i).value)) ["myName", "myArtist", "mySong"].forEach((id, i) => { $(k + i).value = $(id).value; });
-  demoEdit(k === "after");
+  renderSlides();
 }
-// 直している画面を、その場で見せる。通しで試している途中なら、そこでやめる
-function demoEdit(after) {
-  if (!DM.idle) demoIdle();
-  showIntro(demoC(), true, true, after);
+// スライドの画像：大画面と同じ部品（1920×1080）を縮めて描く。打っている間も変わる
+function renderSlides() {
+  const c = demoC();
+  SLIDES.forEach((x) => {
+    const el = $(x.k + "Pic"), box = el.firstElementChild;
+    box.style.transform = `scale(${(el.clientWidth || 300) / 1920})`;
+    drawSlide(box, slideText(c, x.k === "after"));
+  });
 }
 // ---- 自分の演出を通しで試す（2026/12/23 Ryotaさん） ----
 // 本番の大画面と同じ部品（#stage-panel と #stgVideo）を、このページの枠の中へ移して縮めて動かす。動き・秒数・音の出し方は本番と同じ
@@ -1506,7 +1520,7 @@ async function demoDo(mode) {
   else videoCtl(mode);
   demoRender();
 }
-addEventListener("resize", () => { if (ST.demo && ST.box) resizeStage(); });
+addEventListener("resize", () => { if (ST.demo && ST.box) { resizeStage(); if ($("beforePic")) renderSlides(); } });
 async function mySave() {
   const name = $("myName").value.trim(), before = slideVal("before"), after = slideVal("after"), J = (x) => x ? JSON.stringify(x) : "";
   const msg = (color, t) => ["mySaveMsg", "mySaveMsg2"].forEach((id) => { $(id).style.color = color; $(id).textContent = t; });

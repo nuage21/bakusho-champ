@@ -1404,12 +1404,15 @@ function renderMy() {
       <div class="m" id="myUpMsg"></div>
     </div>
     <div class="jcard fm">
-      ${SLIDES.map((x, n) => `<div class="sltitle"${n ? ' style="margin-top:28px"' : ""}>${x.t}</div>
+      <button class="btn sub" id="slOpen" onclick="slidesOpen()"></button>
+      <div id="slBox" class="${d.before || d.after ? "" : "hide"}">
+      ${SLIDES.map((x, n) => `<div class="sltitle" style="margin-top:${n ? 28 : 18}px">${x.t}</div>
       <div class="slide" id="${x.k}Pic"><div></div></div>
       <label class="sw"><input type="checkbox" id="${x.k}On" ${d[x.k] ? "checked" : ""} onchange="slideToggle('${x.k}')">このスライドの文字を変える</label>
       <div id="${x.k}Box" class="${d[x.k] ? "" : "hide"}">${[x.k === "after" ? "名前（採点画面とランキングにも出ます）" : "名前", "アーティスト名", "曲名"].map((t, i) => `<label>${t}</label><input type="text" id="${x.k}${i}" maxlength="60" placeholder="空けると出ません" value="${esc((d[x.k] || [])[i] || "")}">`).join("")}</div>`).join("")}
       <button class="btn big" style="margin-top:16px" id="mySave2" onclick="mySave()">保存する</button>
       <div class="m" id="mySaveMsg2"></div>
+      </div>
     </div>
     <div class="jcard"><div class="hd"><b>演出を確認する</b></div><div id="myPreview"></div><div id="myOps"></div>
       <p class="muted" style="margin:10px 0 0"><span class="nb">本番の操作は主催者。</span><span class="nb">点数と順位は見本です</span></p></div>`;
@@ -1417,7 +1420,7 @@ function renderMy() {
   fitLines($("my"));
   ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", renderSlides));
   SLIDES.forEach((x) => [0, 1, 2].forEach((i) => $(x.k + i).addEventListener("input", renderSlides)));
-  renderSlides();
+  slidesLabel(); renderSlides();
 }
 const SLIDES = [{ k: "before", t: "登場時スライド" }, { k: "after", t: "歌唱後スライド" }];
 // 変えないとき、または名前・アーティスト名・曲名と同じときは null（あとで曲名を直したら、一緒に変わるように）
@@ -1426,6 +1429,9 @@ function slideVal(k) {
   const a = [0, 1, 2].map((i) => $(k + i).value.trim());
   return a.join("\n") === ["myName", "myArtist", "mySong"].map((id) => $(id).value.trim()).join("\n") ? null : a;
 }
+// 変える人は少ないので、ふだんは閉じておく。変えてある人は開いた状態で出す（2026/12/23 Ryotaさん）
+function slidesLabel() { $("slOpen").textContent = $("slBox").classList.contains("hide") ? "登場時・歌唱後のスライドを変える　▼" : "閉じる　▲"; fitLines($("slOpen").parentElement); }
+function slidesOpen() { $("slBox").classList.toggle("hide"); slidesLabel(); renderSlides(); }
 function slideToggle(k) {
   const on = $(k + "On").checked;
   $(k + "Box").classList.toggle("hide", !on);
@@ -1434,6 +1440,7 @@ function slideToggle(k) {
 }
 // スライドの画像：大画面と同じ部品（1920×1080）を縮めて描く。打っている間も変わる
 function renderSlides() {
+  if ($("slBox").classList.contains("hide")) return;
   const c = demoC();
   SLIDES.forEach((x) => {
     const el = $(x.k + "Pic"), box = el.firstElementChild;

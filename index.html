@@ -70,11 +70,17 @@
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: rgba(31,41,55,.92); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 1001; }
   /* ---- 紹介画面（Keynote と同じ絵。文字だけアプリが重ねる）と本人の動画（2026/12/10〜） ---- */
   #screen-intro { position: absolute; inset: 0; background: #000 url(intro-bg.jpg) center / cover no-repeat; display: none; z-index: 15; }
+  /* 待っている間：枠のない炎だけ */
+  #screen-flame { position: absolute; inset: 0; background: #000 url(flame-bg.jpg) center / cover no-repeat; display: none; z-index: 14; }
+  /* 画面の切り替え：前の画面の写し（.ghost）を上に重ねて、ぼんやり消す。演出の途中の動きは、写しの中では最後まで進めた形で止める */
+  .ghost { z-index: 600 !important; pointer-events: none; will-change: opacity; }
+  .ghost #screen-ranking *, .ghost #screen-judge * { animation-delay: -1000s !important; transition: none !important; }
   .intro-box { position: absolute; left: 0; top: 0; }
   .intro-gold { font-family: 'Noto Sans JP', sans-serif; font-weight: 900; }
   .intro-gold .rk-fit-in { background: linear-gradient(#FFE58F, #E8AE3A 55%, #B9761B); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 5px rgba(0,0,0,.9)); }
   #stgVideo { position: fixed; inset: 0; width: 100vw; height: 100vh; background: #000; object-fit: contain; z-index: 500; display: none; }
-  #stgVideo.on { display: block; }
+  #stgVideo.on { display: block; opacity: 1; }
+  #stgVideo.out { display: block; }
   /* 出場者のページの中で演出を試すとき：大画面の部品をこの枠の中へ移して縮める */
   #myPreview { position: relative; width: 100%; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; background: #000; margin-bottom: 12px; }
   #myPreview #stgVideo { position: absolute; width: 100%; height: 100%; z-index: 40; }
@@ -148,6 +154,7 @@
     <div class="total-score-container" id="stg-total"></div>
     <div class="scores-wrapper" id="stg-scores"></div>
   </div>
+  <div id="screen-flame"></div>
   <div id="screen-intro">
     <div class="intro-box" id="intro-name"></div>
     <div class="intro-box" id="intro-artist"></div>
@@ -328,16 +335,51 @@ function stageInit() {
   loadVideos();
 }
 // 待ちの画面：炎の背景だけ（名前・点数の枠は出さない）。真っ黒だと止まっているように見えるため（2026/12/10 Ryotaさん）
-function showStandby() {
+// 今の画面の写しを上に重ね、下で次の画面に変えてから、写しをぼんやり消す（スライドの「ディゾルブ」。2026/12/23 Ryotaさん）
+// 動画から次の画面へは、写しではなく動画そのものを薄くする（hideVideo）。戻り値を呼ぶと消え始める
+const DISSOLVE = 900;
+["flame-bg.jpg", "intro-bg.jpg"].forEach((u) => { new Image().src = u; }); // 切り替わる瞬間に背景が間に合わないと、黒くなる
+// 1コマごとに濃さを計算する。途中で次の操作が来ても、そこでやめて元に戻せる（videoOut）
+function dissolve(el, done) {
+  const my = el.disSeq = (el.disSeq || 0) + 1;
+  let t0 = 0, over = false;
+  const end = () => { if (over || el.disSeq !== my) return; over = true; done(); };
+  const step = (now) => {
+    if (over || el.disSeq !== my) return;
+    if (!t0) t0 = now;
+    const x = Math.min(1, (now - t0) / DISSOLVE);
+    el.style.opacity = (1 + Math.cos(Math.PI * x)) / 2;
+    if (x < 1) requestAnimationFrame(step); else end();
+  };
+  requestAnimationFrame(step);
+  setTimeout(end, DISSOLVE + 3000); // 画面が裏に回って描画が止まっても、写しを残さない
+}
+function ghost() {
+  const panel = $("stage-panel");
+  document.querySelectorAll(".ghost").forEach((g) => g.remove());
+  if (!panel.classList.contains("on") || $("stgVideo").classList.contains("on")) return () => {};
+  const g = panel.cloneNode(true);
+  g.classList.add("ghost");
+  panel.parentElement.appendChild(g);
+  let done = false;
+  return () => {
+    if (done) return; done = true;
+    dissolve(g, () => g.remove());
+  };
+}
+function showStandby(cut) {
+  const fade = cut ? null : ghost();
   const panel = $("stage-panel");
   panel.classList.add("on");
   panel.classList.remove("ranking-mode");
   $("screen-judge").style.display = "none";
   $("screen-ranking").style.display = "none";
   $("screen-intro").style.display = "none";
-  hideVideo();
+  $("screen-flame").style.display = "block";
+  hideVideo(cut);
   ST.screen = "standby"; ST.order = null;
   resizeStage();
+  if (fade) fade();
 }
 function resizeStage() {
   const stage = $("stage-panel");
@@ -403,11 +445,23 @@ function onUserTouch() {
   if (!ST.demo) { requestFs(); keepAwake(); }
   setTimeout(audioState, 300);
 }
+function playBuf(buf, at) {
+  const s = AU.ac.createBufferSource(), g = AU.ac.createGain();
+  s.buffer = buf; s.connect(g); g.connect(AU.ac.destination); s.g = g; s.start(0, at || 0);
+  return s;
+}
+function endSrc(s, fade) {
+  if (!s) return;
+  try {
+    if (!fade) { s.stop(); return; }
+    const t = AU.ac.currentTime; s.g.gain.setValueAtTime(1, t); s.g.gain.linearRampToValueAtTime(0, t + DISSOLVE / 1000); s.stop(t + DISSOLVE / 1000 + 0.05);
+  } catch (e) {}
+}
 function playBgm() {
   stopBgm();
   tryResume();
   if (AU.ac && AU.buf && AU.ac.state === "running") {
-    const s = AU.ac.createBufferSource(); s.buffer = AU.buf; s.connect(AU.ac.destination); s.start(0); AU.src = s;
+    AU.src = playBuf(AU.buf);
     return;
   }
   // Web Audio が止まっているときは audio 要素で鳴らす（自動再生を許可した Edge ならこちらで鳴る）
@@ -421,18 +475,18 @@ function playIntroMusic() {
   stopIntroMusic();
   tryResume();
   if (AU.ac && AU.ibuf && AU.ac.state === "running") {
-    const s = AU.ac.createBufferSource(); s.buffer = AU.ibuf; s.connect(AU.ac.destination); s.start(0); AU.isrc = s;
+    AU.isrc = playBuf(AU.ibuf);
     return;
   }
   if (AU.iel) { AU.iel.muted = false; try { AU.iel.currentTime = 0; } catch (e) {} const p = AU.iel.play(); if (p && p.catch) p.catch(() => { ST.blocked = true; broadcast(); }); }
 }
 function stopIntroMusic() {
-  try { if (AU.isrc) AU.isrc.stop(); } catch (e) {}
+  endSrc(AU.isrc, true);
   AU.isrc = null;
   if (AU.iel && !AU.iel.paused) { AU.iel.pause(); try { AU.iel.currentTime = 0; } catch (e) {} }
 }
 function stopBgm() {
-  try { if (AU.src) AU.src.stop(); } catch (e) {}
+  endSrc(AU.src, true);
   AU.src = null;
   if (AU.el && !AU.el.paused) { AU.el.pause(); try { AU.el.currentTime = 0; } catch (e) {} }
 }
@@ -467,17 +521,19 @@ function stageReceive(conn, m) {
   else if (m.t === "video" && m.c) { stopRun(); playVideo(m.c); }
   else if (m.t === "vctl") videoCtl(m.a);
   else if (m.t === "prepare" && m.c) { stopRun(); prepareStage(m.c); ST.screen = "judge"; }
-  else if (m.t === "start" && m.c) { stopRun(); prepareStage(m.c); startPerformance(m.cues || {}, m.ranking || []); }
+  else if (m.t === "start" && m.c) { stopRun(); prepareStage(m.c, ST.screen === "judge" && String(ST.order) === String(m.c.order)); startPerformance(m.cues || {}, m.ranking || []); }
   else if (m.t === "standby") { stopRun(); showStandby(); }
   broadcast();
 }
 function stopRun() { ST.run++; stopBgm(); }
 
 // GAS 版 ControlJs.html の goToStage と同じ
-function prepareStage(c) {
+function prepareStage(c, cut) {
+  const fade = cut ? null : ghost();
   ST.order = c.order;
-  hideVideo();
+  hideVideo(cut);
   $("screen-intro").style.display = "none";
+  $("screen-flame").style.display = "none";
   const panel = $("stage-panel");
   panel.classList.add("on");
   panel.classList.remove("ranking-mode");
@@ -500,6 +556,7 @@ function prepareStage(c) {
   });
   resizeStage();
   fitJudgeTexts();
+  if (fade) fade();
 }
 // 審査画面の背景画像の枠の内側（黒い部分）を、それぞれの文字の要素から見た位置で書いたもの（1920×1080 の座標）。
 // 2026/12/10 に背景画像（2360×1327 を cover）を測って求めた。背景画像を差し替えたら測り直す
@@ -552,8 +609,10 @@ const INTRO_RECTS = {
   song: { l: 160, t: 583, w: 1600, h: 135 }
 };
 function introHtml(r, max, text) { return text ? jfitHtml(r, max, text).replace('class="jfit', 'class="jfit intro-gold') : ""; }
-function showIntro(c, silent) {
-  hideVideo();
+function showIntro(c, silent, cut) {
+  const fade = cut ? null : ghost();
+  hideVideo(cut);
+  $("screen-flame").style.display = "none";
   ST.order = c.order;
   const panel = $("stage-panel");
   panel.classList.add("on"); panel.classList.remove("ranking-mode");
@@ -568,13 +627,19 @@ function showIntro(c, silent) {
   ST.screen = "intro";
   resizeStage();
   document.querySelectorAll("#screen-intro .jfit").forEach((box) => { fitBox(box); centerInk(box.querySelector(".rk-fit-in")); });
+  if (fade) fade();
 }
 
 // ---- 本人の動画：開いたときに GAS から 8MB ずつ取り込み、iPad の中に持っておく（本番中は通信しない） ----
-function hideVideo() {
-  stopIntroMusic(); stopVideoAudio();
+function videoOut() { const v = $("stgVideo"); v.disSeq = (v.disSeq || 0) + 1; v.classList.remove("out"); v.style.opacity = ""; } // 薄くしている途中なら、そこでやめて元に戻す
+function hideVideo(cut) {
+  stopIntroMusic(); stopVideoAudio(!cut);
   const v = $("stgVideo"); if (!v) return;
-  v.onended = null; v.onplaying = null; v.ontimeupdate = null; v.classList.remove("on"); ST.vblocked = false; ST.vpaused = false; ST.vseq = (ST.vseq || 0) + 1;
+  v.onended = null; v.onplaying = null; v.ontimeupdate = null; ST.vblocked = false; ST.vpaused = false; ST.vseq = (ST.vseq || 0) + 1;
+  if (!cut && v.classList.contains("on")) {
+    v.classList.remove("on"); v.classList.add("out");
+    dissolve(v, videoOut);
+  } else if (cut) { v.classList.remove("on"); videoOut(); }
   try { v.pause(); } catch (e) {}
 }
 async function chunkBytes(id, start) {
@@ -647,12 +712,15 @@ function prepareVideoAudio(folder) {
   })();
   return VA.busy;
 }
-function stopVideoAudio() { try { if (VA.src) VA.src.stop(); } catch (e) {} VA.src = null; }
+function stopVideoAudio(fade) { endSrc(VA.src, fade); VA.src = null; }
 async function playVideo(c) {
   const item = ST.vids[c.videoFolder];
   if (!item) { prepareStage(c); ST.screen = "judge"; return; }
+  const fade = ghost();
   stopBgm(); hideVideo();
   const v = $("stgVideo"), seq = ST.vseq;
+  videoOut();
+  v.addEventListener("playing", fade, { once: true }); setTimeout(fade, 2500); // 動画が動き始めてから、前の画面を消し始める
   if (v.getAttribute("src") !== item.url) v.src = item.url;
   try { v.currentTime = 0; } catch (e) {}
   v.classList.add("on");
@@ -675,8 +743,7 @@ function runVideo() {
     v.onplaying = () => {
       stopVideoAudio();
       if (v.paused || v.currentTime >= buf.duration) return;
-      const s = AU.ac.createBufferSource(); s.buffer = buf; s.connect(AU.ac.destination);
-      s.start(0, Math.max(0, v.currentTime || 0)); VA.src = s;
+      VA.src = playBuf(buf, Math.max(0, v.currentTime || 0));
     };
     const p = v.play(); if (p && p.catch) p.catch(() => {});
     return;
@@ -1303,7 +1370,7 @@ function renderMy() {
       <p class="muted" style="margin:10px 0 0"><span class="nb">本番の操作は主催者。</span><span class="nb">点数と順位は見本です</span></p></div>`;
   demoMount();
   fitLines($("my"));
-  ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", () => { if (DM.idle) demoIdle(); }));
+  ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", () => { if (DM.idle) showIntro(demoC(), true, true); }));
 }
 // ---- 自分の演出を通しで試す（2026/12/23 Ryotaさん） ----
 // 本番の大画面と同じ部品（#stage-panel と #stgVideo）を、このページの枠の中へ移して縮めて動かす。動き・秒数・音の出し方は本番と同じ
@@ -1313,7 +1380,7 @@ function demoC() {
   return { order: 1, name: $("myName").value.trim(), artist: $("myArtist").value.trim(), song: $("mySong").value.trim(), videoFolder: d.video ? d.videoFolder : "",
     scores: [90, 90, 90, 90, 90], total: 450, judgeNames: [1, 2, 3, 4, 5].map((i) => "審査員" + i) };
 }
-function demoUnmount() { stopRun(); hideVideo(); ST.box = null; document.body.append($("stage-panel"), $("stgVideo")); $("stage-panel").classList.remove("on"); }
+function demoUnmount() { stopRun(); hideVideo(true); document.querySelectorAll(".ghost").forEach((g) => g.remove()); ST.box = null; document.body.append($("stage-panel"), $("stgVideo")); $("stage-panel").classList.remove("on"); }
 function demoMount() {
   ST.box = $("myPreview"); ST.box.append($("stage-panel"), $("stgVideo"));
   const v = MY.d.video;
@@ -1323,7 +1390,7 @@ function demoMount() {
   }
   demoIdle();
 }
-function demoIdle() { stopRun(); DM.idle = true; DM.seen = false; showIntro(demoC(), true); demoRender(); }
+function demoIdle() { stopRun(); DM.idle = true; DM.seen = false; showStandby(); demoRender(); }
 async function demoLoad() {
   const v = MY.d.video, folder = MY.d.videoFolder;
   if (!v || DM.loading || ST.vids[folder]) return;
@@ -1379,7 +1446,7 @@ async function demoDo(mode) {
   else if (mode === "video") { stopRun(); DM.seen = true; playVideo(c); }
   else if (mode === "skip") { stopRun(); showIntro(c, true); }
   else if (mode === "judge") { stopRun(); prepareStage(c); ST.screen = "judge"; }
-  else if (mode === "start") { stopRun(); prepareStage(c); startPerformance(DM.cues, [{ name: c.name, total: 450 }, { name: "見本A", total: 440 }, { name: "見本B", total: 430 }]); }
+  else if (mode === "start") { stopRun(); prepareStage(c, true); startPerformance(DM.cues, [{ name: c.name, total: 450 }, { name: "見本A", total: 440 }, { name: "見本B", total: 430 }]); }
   else if (mode === "reset") { demoIdle(); return; }
   else videoCtl(mode);
   demoRender();

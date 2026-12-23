@@ -20,15 +20,7 @@
   #stage-panel { display: none; }
   #stage-panel.on { display: block; }
   body.stage-mode, body.stage-mode * { cursor: none; }
-  /* 名前欄の位置（背景画像の名前の枠）。押すとトップに戻る。位置と大きさは .contestant-name-container と同じ */
-  #toTop { position: absolute; top: 200px; left: 50%; transform: translateX(-50%); width: 750px; height: 120px; z-index: 30; }
-  /* ランキングの画面では、上の「RANKING」の文字（背景画像）を押すとトップに戻る。名前欄のほうは使わない */
-  #toTopRank { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); width: 720px; height: 160px; z-index: 30; display: none; }
-  .ranking-mode #toTopRank { display: block; }
-  .ranking-mode #toTop { display: none; }
-  body.stage-mode #toTop, body.stage-mode #toTopRank { cursor: pointer; }
   body.stage-mode .dlg-back, body.stage-mode .dlg-back * { cursor: auto; }
-  .dlg-back.big .dlg { max-width: 640px; padding: 30px; } .dlg-back.big .dlg p { font-size: 26px; } .dlg-back.big .dlg button { font-size: 22px; padding: 14px 30px; }
 
   /* ---- 司会（スマホ） ---- */
   body.remote-mode { overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -83,6 +75,23 @@
   .intro-gold .rk-fit-in { background: linear-gradient(#FFE58F, #E8AE3A 55%, #B9761B); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 5px rgba(0,0,0,.9)); }
   #stgVideo { position: fixed; inset: 0; width: 100vw; height: 100vh; background: #000; object-fit: contain; z-index: 500; display: none; }
   #stgVideo.on { display: block; }
+  /* 出場者のページの中で演出を試すとき：大画面の部品をこの枠の中へ移して縮める */
+  #myPreview { position: relative; width: 100%; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; background: #000; margin-bottom: 12px; }
+  #myPreview #stgVideo { position: absolute; width: 100%; height: 100%; z-index: 40; }
+  button { touch-action: manipulation; }
+  .btn { transition: transform .2s ease, box-shadow .2s ease; } /* 文字の大きさまでゆっくり変わると、fitLines が正しく測れない */
+  /* ひとかたまりの情報は途中で改行しない（2026/12/23 Ryotaさん）。.nb は区切りの位置でだけ改行する。.btn と一覧の名前は1行のまま、入らなければ fitLines が小さくする */
+  .nb { display: inline-block; max-width: 100%; }
+  .btn, .topbtn, .vctl button, .item .n, .item .s, .jcard .hd b, .rk b, #selName, #selSong, .say { white-space: nowrap; }
+  .item > div:first-child { flex: 1 1 0; min-width: 0; }
+  .item .sc { margin-right: 6px; }
+  .item { flex-wrap: wrap; } .item .s.full { flex: 0 0 100%; min-width: 0; max-width: 100%; margin-top: 0; }
+  .jcard .hd b { flex: 1 1 0; min-width: 0; } .jcard .hd span { flex: none; }
+  .jcard .btn.sub { padding: 13px; }
+  .vctl { display: flex; gap: 8px; margin: 0 0 12px; }
+  .vctl button, .jcard .vctl button { flex: 1 1 0; min-width: 0; padding: 14px 4px; font-size: 14px; font-weight: bold; white-space: nowrap; border: 1px solid #FFD700; border-radius: 8px; background: #333; color: #FFD700; }
+  .vctl button.arm, .btn.sub.arm { background: #c0392b; color: #fff; border-color: #fff; }
+  .opnext { color: var(--gold); font-weight: bold; margin: 0 0 6px; }
   /* 審査員の採点画面 */
   .jcard { border: 1px solid var(--gold-dark); border-radius: 12px; padding: 14px; margin-bottom: 14px; background: rgba(40,0,0,.6); }
   .jcard .hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -144,8 +153,6 @@
     <div class="intro-box" id="intro-artist"></div>
     <div class="intro-box" id="intro-song"></div>
   </div>
-  <div id="toTop" onclick="stageToTop()"></div>
-  <div id="toTopRank" onclick="stageToTop()"></div>
   <div id="screen-ranking">
     <div class="ranking-list" id="stg-ranking-list"></div>
   </div>
@@ -168,6 +175,7 @@
     <div class="chips" id="selChips"></div>
     <div class="say" id="selSay"></div>
     <button class="btn btn-success big" id="btnStart" onclick="mainAction()">▶ 演出スタート</button>
+    <div class="vctl hide" id="vidCtl"><button id="vcPause" onclick="vidTap('pause')"></button><button id="vcBack10" onclick="vidTap('back10')"></button><button id="vcRestart" onclick="vidTap('restart')"></button></div>
     <button class="btn sub hide" id="btnSub" onclick="subAction()"></button>
     <button class="btn sub hide" id="btnSub2" onclick="sub2Action()"></button>
     <div id="selOrder"></div>
@@ -185,7 +193,7 @@
 <!-- 審査員（スマホ）：?role=judge&j=番号 -->
 <div id="judge" class="mobile-container remote hide">
   <h2><span id="jTitle">採点</span></h2>
-  <p class="muted">点数を入れて「送信」を押します。送ったあとも直せます。</p>
+  <p class="muted"><span class="nb">点数を入れて「送信」を押します。</span><span class="nb">送ったあとも直せます。</span></p>
   <div id="jList"><p class="muted">読み込み中…</p></div>
   <button class="btn sub" onclick="judgeLoad()">最新にする</button>
 </div>
@@ -196,7 +204,7 @@
   <div id="entForm" class="jcard fm">
     <label>お名前（本名）</label><input type="text" id="entReal" maxlength="30" autocomplete="name">
     <label>エントリー名</label><input type="text" id="entName" maxlength="30">
-    <div class="note">大画面に出る名前です。あとから直せます。</div>
+    <div class="note"><span class="nb">大画面に出る名前です。</span><span class="nb">あとから直せます。</span></div>
     <button class="btn big" style="margin-top:16px" id="entBtn" onclick="entrySubmit()">エントリーする</button>
     <div class="m" id="entMsg"></div>
   </div>
@@ -279,12 +287,6 @@ addEventListener("pageshow", (e) => { if (e.persisted) { exitFullscreen(); locat
 
 function topUrl() { const q = keepQuery().slice(1); return baseUrl() + (q ? "?" + q : ""); }
 function toTop() { location.href = topUrl(); }
-// 大画面：名前欄の位置を押すとトップに戻る（2026/12/10 Ryotaさん）。うっかり押したときのために確かめる
-async function stageToTop() {
-  const back = dialog("トップに戻りますか？", [["戻らない", false, "cc"], ["トップに戻る", true, "ok"]]);
-  const el = document.querySelector(".dlg-back:last-child"); if (el) el.classList.add("big");
-  if (await back) { stopRun(); toTop(); }
-}
 function go(role) {
   if (role === "stage") {
     // 押したその操作のうちに全画面と音の準備をする（ページを開き直すと、押した操作が引き継がれず全画面にできない）。2026/12/10 Ryotaさん「押したらすぐ大画面に」
@@ -309,6 +311,7 @@ function showStartCover() {
   document.body.appendChild(d);
 }
 const ST = { peer: null, conns: new Set(), ready: false, blocked: false, screen: "standby", order: null, run: 0, ranking: null,
+  demo: false, box: null, vpaused: false, vsec: -1,
   vids: {}, vtotal: -1, vdone: 0, vmb: 0, verr: "", vidOk: false, vblocked: false }; // vids：動画フォルダ名 → 取り込んだ動画（iPad の中）
 
 // 大画面は開いたら真っ黒で待つだけ。準備の画面もボタンもない（2026/12/10 Ryotaさん「このあいだの画面すら不要」）
@@ -338,7 +341,7 @@ function showStandby() {
 }
 function resizeStage() {
   const stage = $("stage-panel");
-  const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
+  const scale = ST.box ? (ST.box.clientWidth || 320) / 1920 : Math.min(innerWidth / 1920, innerHeight / 1080);
   stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
 }
 function requestFs() {
@@ -397,7 +400,7 @@ function onUserTouch() {
     if (p && p.then) p.then(() => { AU.iel.pause(); try { AU.iel.currentTime = 0; } catch (e) {} AU.iel.muted = false; AU.ielOk = true; }, () => { AU.iel.muted = false; });
   }
   unlockVideo();
-  requestFs(); keepAwake();
+  if (!ST.demo) { requestFs(); keepAwake(); }
   setTimeout(audioState, 300);
 }
 function playBgm() {
@@ -451,16 +454,18 @@ function openStagePeer() {
 }
 function status() {
   return { t: "status", ready: ST.ready, blocked: ST.blocked, screen: ST.screen, order: ST.order,
-    vids: Object.keys(ST.vids), vtotal: ST.vtotal, vdone: ST.vdone, vmb: Math.round(ST.vmb), verr: ST.verr, vidOk: ST.vidOk, vblocked: ST.vblocked };
+    vids: Object.keys(ST.vids), vtotal: ST.vtotal, vdone: ST.vdone, vmb: Math.round(ST.vmb), verr: ST.verr, vidOk: ST.vidOk, vblocked: ST.vblocked,
+    vpaused: ST.vpaused, vt: Math.floor($("stgVideo").currentTime || 0), vd: Math.floor($("stgVideo").duration || 0) };
 }
 function sendStatus(conn) { try { if (conn.open) conn.send(status()); } catch (e) {} }
-function broadcast() { ST.conns.forEach(sendStatus); }
+function broadcast() { ST.conns.forEach(sendStatus); if (ST.demo) demoRender(); }
 
 function stageReceive(conn, m) {
   if (!m || typeof m !== "object") return;
   if (m.t === "ping") { sendStatus(conn); return; }
   if (m.t === "intro" && m.c) { stopRun(); showIntro(m.c, !!m.silent); }
   else if (m.t === "video" && m.c) { stopRun(); playVideo(m.c); }
+  else if (m.t === "vctl") videoCtl(m.a);
   else if (m.t === "prepare" && m.c) { stopRun(); prepareStage(m.c); ST.screen = "judge"; }
   else if (m.t === "start" && m.c) { stopRun(); prepareStage(m.c); startPerformance(m.cues || {}, m.ranking || []); }
   else if (m.t === "standby") { stopRun(); showStandby(); }
@@ -569,8 +574,17 @@ function showIntro(c, silent) {
 function hideVideo() {
   stopIntroMusic(); stopVideoAudio();
   const v = $("stgVideo"); if (!v) return;
-  v.onended = null; v.classList.remove("on"); ST.vblocked = false;
+  v.onended = null; v.onplaying = null; v.ontimeupdate = null; v.classList.remove("on"); ST.vblocked = false; ST.vpaused = false; ST.vseq = (ST.vseq || 0) + 1;
   try { v.pause(); } catch (e) {}
+}
+async function chunkBytes(id, start) {
+  let got = null;
+  for (let t = 0; t < 5 && !got; t++) { try { got = await gasGet({ api: "chunk", id, start }, 90000); } catch (e) { await sleep(2000 * (t + 1)); } }
+  if (!got) return null;
+  const bin = atob(got.data), u = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+  u.mime = got.mimeType;
+  return u;
 }
 async function loadVideos() {
   let list = null;
@@ -597,11 +611,8 @@ async function loadVideos() {
     while (next < tasks.length) {
       const { x, i } = tasks[next++];
       if (x.failed) continue;
-      let got = null;
-      for (let t = 0; t < 5 && !got; t++) { try { got = await gasGet({ api: "chunk", id: x.f.id, start: i * CH }, 90000); } catch (e) { await sleep(2000 * (t + 1)); } }
-      if (!got) { x.failed = true; finish(x); continue; }
-      const bin = atob(got.data); const u = new Uint8Array(bin.length);
-      for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+      const u = await chunkBytes(x.f.id, i * CH);
+      if (!u) { x.failed = true; finish(x); continue; }
       x.parts[i] = u; ST.vmb += u.length / 1048576; broadcast();
       if (--x.left === 0) finish(x);
     }
@@ -615,7 +626,7 @@ function unlockVideo() {
   if (ST.vidOk) return;
   v.muted = true;
   const p = v.play();
-  if (p && p.then) p.then(() => { if (!v.classList.contains("on")) { v.pause(); try { v.currentTime = 0; } catch (e) {} } v.muted = false; ST.vidOk = true; broadcast(); }, () => { v.muted = false; });
+  if (p && p.then) p.then(() => { if (!v.classList.contains("on")) { v.pause(); try { v.currentTime = 0; } catch (e) {} v.muted = false; } ST.vidOk = true; broadcast(); }, () => { if (!v.classList.contains("on")) v.muted = false; }); // もう本番の再生が始まっていたら触らない（音が二重に鳴る）
 }
 // 動画の音：iPad は「触ってから再生した動画」でないと音を出させない。そこで動画は音を消して流し、
 // 音だけを Web Audio（演出の音と同じ仕組み。大画面を1回触れば鳴る）で同時に鳴らす。
@@ -623,7 +634,7 @@ function unlockVideo() {
 const VA = { folder: null, buf: null, busy: null, src: null };
 function prepareVideoAudio(folder) {
   const item = ST.vids[folder];
-  if (!item || !AU.ac) return Promise.resolve(null);
+  if (!item || !AU.ac || item.big) return Promise.resolve(null);
   if (VA.folder === folder && (VA.buf || VA.busy)) return VA.busy || Promise.resolve(VA.buf);
   VA.folder = folder; VA.buf = null;
   VA.busy = (async () => {
@@ -640,34 +651,59 @@ function stopVideoAudio() { try { if (VA.src) VA.src.stop(); } catch (e) {} VA.s
 async function playVideo(c) {
   const item = ST.vids[c.videoFolder];
   if (!item) { prepareStage(c); ST.screen = "judge"; return; }
-  stopBgm(); stopIntroMusic(); stopVideoAudio();
-  const v = $("stgVideo");
-  v.onended = null; v.onplaying = null;
+  stopBgm(); hideVideo();
+  const v = $("stgVideo"), seq = ST.vseq;
   if (v.getAttribute("src") !== item.url) v.src = item.url;
   try { v.currentTime = 0; } catch (e) {}
   v.classList.add("on");
-  ST.screen = "video"; ST.order = c.order; ST.vblocked = false; broadcast();
+  ST.screen = "video"; ST.order = c.order; ST.vfolder = c.videoFolder; ST.vsec = -1; broadcast();
   // 動画が終わったら紹介画面に戻す（音楽は鳴らさない）。採点中はこの画面のまま（2026/12/10 Ryotaさん）
   v.onended = () => { stopVideoAudio(); showIntro(c, true); broadcast(); };
+  v.ontimeupdate = () => { const t = Math.floor(v.currentTime); if (t !== ST.vsec) { ST.vsec = t; broadcast(); } }; // 司会に再生の時間を知らせる
   tryResume();
-  let buf = null;
-  try { buf = await Promise.race([prepareVideoAudio(c.videoFolder), sleep(8000).then(() => null)]); } catch (e) {}
-  if (ST.screen !== "video" || v.getAttribute("src") !== item.url) return; // 待つ間に別の操作が来た
+  if (!item.big) { try { await Promise.race([prepareVideoAudio(c.videoFolder), sleep(8000)]); } catch (e) {} }
+  if (ST.screen !== "video" || ST.vseq !== seq || ST.vpaused) return; // 待つ間に別の操作が来た
+  runVideo();
+}
+// 今の位置から動画を流す（最初の再生・続きから・巻き戻しのあと、どれもここを通る）
+function runVideo() {
+  const v = $("stgVideo");
+  ST.vpaused = false;
+  const buf = VA.folder === ST.vfolder ? VA.buf : null;
   if (buf && AU.ac && AU.ac.state === "running") {
     v.muted = true;
     v.onplaying = () => {
-      v.onplaying = null; stopVideoAudio();
+      stopVideoAudio();
+      if (v.paused || v.currentTime >= buf.duration) return;
       const s = AU.ac.createBufferSource(); s.buffer = buf; s.connect(AU.ac.destination);
       s.start(0, Math.max(0, v.currentTime || 0)); VA.src = s;
     };
     const p = v.play(); if (p && p.catch) p.catch(() => {});
     return;
   }
-  // 音を取り出せなかったとき：これまでどおり動画そのものの音で流す
-  v.muted = false;
+  // 音を取り出せなかったとき：動画そのものの音で流す
+  v.onplaying = null; v.muted = false;
   const p = v.play();
   // 音つきで再生できないときは、音を消して流し、司会に「大画面を1回タップ」と知らせる（タップで音が出る）
-  if (p && p.catch) p.catch(() => { ST.vblocked = true; v.muted = true; const q = v.play(); if (q && q.catch) q.catch(() => {}); broadcast(); });
+  if (p && p.catch) p.catch((e) => { if (v.paused && ST.vpaused || e.name === "AbortError") return; ST.vblocked = true; v.muted = true; const q = v.play(); if (q && q.catch) q.catch(() => {}); broadcast(); });
+}
+// 司会からの操作：pause 一時停止／resume 続きから／back10 10秒戻す／restart 最初から
+function videoCtl(a) {
+  const v = $("stgVideo");
+  if (ST.screen !== "video") return;
+  if (a === "resume") { runVideo(); return; }
+  const again = a === "restart" || (a === "back10" && !ST.vpaused);
+  stopVideoAudio(); v.onplaying = null; ST.vpaused = true; v.pause();
+  if (a === "pause") return;
+  const seq = ST.vseq, to = a === "restart" ? 0 : Math.max(0, v.currentTime - 10);
+  ST.vsec = -1;
+  if (again) {
+    ST.vpaused = false;
+    let done = false;
+    const go = () => { if (done) return; done = true; v.onseeked = null; if (ST.vseq === seq && ST.screen === "video" && !ST.vpaused) runVideo(); };
+    v.onseeked = go; setTimeout(go, 1500);
+  }
+  v.currentTime = to;
 }
 
 // GAS 版 ControlJs.html の startPerformance と同じ秒数・同じ出し方
@@ -953,15 +989,33 @@ function renderAll() {
   $("list").innerHTML = list.length ? list.map((c) => {
     const shown = RM.shown.has(String(c.order));
     const badge = shown ? `<span class="badge b-shown">演出済み</span>` : c.isComplete ? `<span class="badge b-done">入力完了</span>` : `<span class="badge b-wait">未入力(${c.missingCount}名)</span>`;
-    const sc = (c.scores || []).map((s, i) => `${esc(c.judgeNames[i] || "審査員" + (i + 1))}:${s === null ? "-" : esc(s)}`).join(" ｜ ");
+    const sc = (c.scores || []).map((s, i) => `<span class="nb sc">${esc(c.judgeNames[i] || "審査員" + (i + 1))}:${s === null ? "-" : esc(s)}</span>`).join("");
     const song = [c.artist, c.song].filter(Boolean).join(" / ");
-    return `<div class="item${String(c.order) === RM.sel ? " sel" : ""}" data-o="${esc(c.order)}"><div><div class="n">${esc(c.order)}. ${esc(c.name)}</div>${song || c.videoFolder ? `<div class="s">${song ? "♪ " + esc(song) : ""}${c.videoFolder ? "（動画あり）" : ""}</div>` : ""}<div class="s">${sc}　合計 ${esc(c.total)}</div></div>${badge}</div>`;
+    return `<div class="item${String(c.order) === RM.sel ? " sel" : ""}" data-o="${esc(c.order)}"><div><div class="n">${esc(c.order)}. ${esc(c.name)}</div>${song || c.videoFolder ? `<div class="s">${song ? songHtml(c.artist, c.song) : ""}${c.videoFolder ? nb("（動画あり）") : ""}</div>` : ""}</div>${badge}<div class="s full">${sc}${nb("合計 " + c.total)}</div></div>`;
   }).join("") : `<div class="item muted">「出場者」シートに出場者がいません</div>`;
   $("list").querySelectorAll(".item[data-o]").forEach((el) => { el.onclick = () => pick(el.dataset.o); });
   renderPending();
   renderTop5();
   renderSel();
+  fitLines($("remote"));
 }
+// 1行に収まらない文字は、改行せずに小さくする
+function fitLines(root) {
+  (root || document).querySelectorAll(".btn, .vctl button, .item .n, .item .s, .jcard .hd b, #selName, #selSong, .say").forEach((el) => {
+    if (!el.offsetParent) return;
+    el.style.fontSize = ""; el.style.whiteSpace = "";
+    if (el.scrollWidth <= el.clientWidth) return;
+    let z = parseFloat(getComputedStyle(el).fontSize);
+    while (z > 10 && el.scrollWidth > el.clientWidth) { z -= 0.5; el.style.fontSize = z + "px"; }
+    if (el.scrollWidth > el.clientWidth && !el.closest("button, .btn")) el.style.whiteSpace = "normal"; // それでも入らない長い名前だけは折り返す
+  });
+}
+addEventListener("resize", () => fitLines());
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitLines());
+function nb(t) { return `<span class="nb">${esc(t)}</span>`; }
+function songHtml(artist, song) { return artist && song ? nb("♪ " + artist + " /") + " " + nb(song) : nb("♪ " + (artist || song)); }
+// 中身が変わったときだけ書き直す（数秒ごとの更新で、入力の途中の数字が消えないように）
+function setHtml(id, html) { const el = $(id); if (el._h !== html) { el._h = html; el.innerHTML = html; } }
 function renderSel() {
   const c = RM.sel !== null ? findC(RM.sel) : null;
   $("selCard").classList.toggle("hide", !c);
@@ -971,14 +1025,15 @@ function renderSel() {
   const missing = (c.scores || []).map((s, i) => s === null ? (c.judgeNames[i] || "審査員" + (i + 1)) : null).filter(Boolean);
   const say = $("selSay");
   if (missing.length === 0) { const r = rankOf(c.order); say.className = "say ok"; say.textContent = `5人そろいました。合計 ${c.total}点` + (r ? `・今 ${r.rank}位${r.ties > 1 ? `（同点 ${r.ties}人）` : ""}` : ""); }
-  else { say.className = "say wait"; say.textContent = `あと${missing.length}人（${missing.join("・")}）`; }
-  $("selOrder").innerHTML = RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="selOrdIn" value="${esc(c.order)}"><button onclick="setOrderUI(${esc(c.entryNo)}, $('selOrdIn').value)">変える</button><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">未定に戻す</button></div>` : "";
-  $("selSong").textContent = [c.artist, c.song].filter(Boolean).join(" / ") + (c.videoFolder ? `（動画：${c.videoFolder}）` : "");
+  else { say.className = "say wait"; say.innerHTML = nb(`あと${missing.length}人：`) + missing.map((n, i) => nb(n + (i < missing.length - 1 ? "・" : ""))).join(""); }
+  setHtml("selOrder", RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="selOrdIn" value="${esc(c.order)}"><button onclick="setOrderUI(${esc(c.entryNo)}, $('selOrdIn').value)">変える</button><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">未定に戻す</button></div>` : "");
+  $("selSong").innerHTML = (c.artist || c.song ? songHtml(c.artist, c.song) : "") + (c.videoFolder ? nb("（動画あり）") : "");
   const st = stageOpen() ? RM.stage : null;
   const same = !!(st && String(st.order) === String(c.order));
   const main = $("btnStart"), sub = $("btnSub"), sub2 = $("btnSub2");
-  const btn = (el, text, mode, dis) => { el.classList.remove("hide"); el.textContent = text; el.dataset.mode = mode; el.disabled = !!dis; };
-  sub.classList.add("hide"); sub2.classList.add("hide");
+  const btn = (el, text, mode, dis) => { el.classList.remove("hide"); if (el.textContent !== text) el.textContent = text; el.dataset.mode = mode; el.disabled = !!dis; fitLines(el.parentElement); };
+  sub.classList.add("hide"); sub2.classList.add("hide"); sub.classList.remove("arm"); $("vidCtl").classList.add("hide");
+  if (st && st.screen === "video") { renderVidCtl(st, same, btn, main, sub); return; }
   // 流れ（2026/12/10 Ryotaさん）：▶ 登場（名前と音楽）→ ▶ 動画スタート → 終わると紹介画面に戻る → 採点 → ▶ 採点画面へ → ▶ 演出スタート
   if (!same || st.screen === "standby") {
     btn(main, hasIntro(c) ? "▶ 登場（名前と音楽）" : "▶ 採点画面に出す", "show", !st);
@@ -993,18 +1048,40 @@ function renderSel() {
     btn(sub2, "♪ 登場の音楽をもう一度", "music");
     return;
   }
-  if (st.screen === "video") {
-    btn(main, "動画を再生中…（終わると紹介画面に戻ります）", "none", true);
-    btn(sub, "■ 動画を止めて紹介画面に戻す", "back");
-    return;
-  }
   const why = startBlocker(c, missing.length);
   btn(main, why || "▶ 演出スタート", "start", !!why);
   if (st.screen === "judge" && hasIntro(c)) btn(sub, "紹介画面に戻す", "back");
 }
+// 動画を流している間のボタン。止める・戻す・やり直すは、誤って押しても1回では動かない（3秒以内に2回。2026/12/23 Ryotaさん）
+// 止まっている間の「続きから」「10秒戻す」「最初から」は1回で動く
+const ARM = { mode: "", at: 0 };
+function armed(mode) { return ARM.mode === mode && Date.now() - ARM.at < 3000; }
+function mmss(t) { return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); }
+function renderVidCtl(st, same, btn, main, sub) {
+  const who = same ? "" : st.order + "番 ", time = `${mmss(st.vt || 0)} / ${mmss(st.vd || 0)}`;
+  btn(main, st.vpaused ? "▶ 続きから　" + time : `${who}再生中　${time}`, "resume", !st.vpaused);
+  $("vidCtl").classList.remove("hide");
+  const b = (id, mode, text) => { const a = armed(mode); $(id).classList.toggle("arm", a); $(id).textContent = a ? "もう一度押す" : text; };
+  $("vcPause").classList.toggle("hide", !!st.vpaused);
+  b("vcPause", "pause", "⏸ 一時停止"); b("vcBack10", "back10", "10秒戻す"); b("vcRestart", "restart", "最初から");
+  const a = armed("vstop");
+  btn(sub, a ? "もう一度押すと、動画をやめます" : "■ 動画をやめて紹介画面に戻す", "vstop"); sub.classList.toggle("arm", a);
+}
+function vidTap(mode) {
+  const st = stageOpen() ? RM.stage : null; if (!st || st.screen !== "video") return;
+  const once = st.vpaused && mode !== "vstop";
+  if (!once && !armed(mode)) { ARM.mode = mode; ARM.at = Date.now(); setTimeout(renderSel, 3050); renderSel(); return; }
+  ARM.mode = "";
+  if (mode === "vstop") {
+    const c = findC(st.order); if (!c) return;
+    if (send({ t: "intro", c: stagePayload(c), silent: true })) st.screen = "intro";
+  } else if (send({ t: "vctl", a: mode })) st.vpaused = mode === "pause" || (mode === "back10" && st.vpaused);
+  renderSel();
+}
 function hasIntro(c) { return !!(c && (c.artist || c.song || c.videoFolder)); }
 function showMsg(c) { return { t: hasIntro(c) ? "intro" : "prepare", c: stagePayload(c) }; }
 function doMode(mode) {
+  if (mode === "vstop" || mode === "resume") { vidTap(mode); return; }
   const c = RM.sel !== null ? findC(RM.sel) : null; if (!c) return;
   const p = stagePayload(c);
   const go = (m, screen) => { if (send(m)) { RM.stage.screen = screen; RM.stage.order = c.order; renderSel(); } };
@@ -1100,12 +1177,12 @@ function renderPending() {
   const list = (RM.data && RM.data.pending) || [];
   if (!list.length) { $("pending").innerHTML = `<p class="muted">いません</p>`; return; }
   const next = contestants().reduce((m, c) => Math.max(m, Number(c.order) || 0), 0) + 1;
-  $("pending").innerHTML = list.map((p) => {
+  setHtml("pending", list.map((p) => {
     const song = [p.artist, p.song].filter(Boolean).join(" / ");
     return `<div class="jcard"><div class="hd"><b>未定　${esc(p.name)}</b></div>
-      <div class="muted">${song ? "♪ " + esc(song) : "曲はまだ"}${p.videoFolder ? "（動画あり）" : "（動画まだ）"}</div>
+      <div class="muted">${song ? songHtml(p.artist, p.song) : nb("曲はまだ")}${nb(p.videoFolder ? "（動画あり）" : "（動画まだ）")}</div>
       ${RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="pend${esc(p.entryNo)}" value="${next}"><button onclick="setOrderUI(${esc(p.entryNo)}, $('pend${esc(p.entryNo)}').value)">決める</button></div>` : `<div class="muted">歌唱順を決めるには、主催者用のURLで開いてください</div>`}</div>`;
-  }).join("");
+  }).join(""));
 }
 async function setOrderUI(entryNo, order) {
   order = String(order).trim();
@@ -1145,10 +1222,11 @@ async function homeLoad() {
     HOME.judgeNames = d.judgeNames;
     $("homeMembers").innerHTML = d.members.map((m) => {
       const song = [m.artist, m.song].filter(Boolean).join(" / ");
-      const no = (t) => `<span class="no">${t}</span>`;
-      return `<div class="item pg"><div><div class="n">${m.order ? esc(m.order) + ". " : ""}${esc(m.name)}</div>${m.real ? `<div class="s">${esc(m.real)}</div>` : ""}<div class="s">${song ? "♪ " + esc(song) : no("曲まだ")}</div><div class="s">${m.hasVideo ? "動画あり" : no("動画まだ")}${m.order ? "" : "　" + no("歌唱順 未定")}</div></div><div class="acts">${actsHtml(myUrl(m.entryNo, m.key))}</div></div>`;
+      const no = (t) => `<span class="no nb">${t}</span>`;
+      return `<div class="item pg"><div><div class="n">${m.order ? esc(m.order) + ". " : ""}${esc(m.name)}</div>${m.real ? `<div class="s">${esc(m.real)}</div>` : ""}${song ? [m.artist, m.song].filter(Boolean).map((t, i) => `<div class="s">${i ? "" : "♪ "}${esc(t)}</div>`).join("") : `<div class="s">${no("曲まだ")}</div>`}<div class="s">${m.hasVideo ? "動画あり" : no("動画まだ")}${m.order ? "" : " " + no("歌唱順 未定")}</div></div><div class="acts">${actsHtml(myUrl(m.entryNo, m.key))}</div></div>`;
     }).join("") || `<div class="item pg muted">まだいません</div>`;
     $("homeJudges").innerHTML = [1, 2, 3, 4, 5].map((i) => `<div class="item pg"><div class="n">${esc(d.judgeNames[i - 1] || "審査員" + i)}</div><div class="acts">${actsHtml(judgeUrl(i))}</div></div>`).join("");
+    fitLines($("home"));
   } catch (e) {
     $("homeMembers").innerHTML = `<div class="item pg"><div class="s">${esc(e.gas ? e.message : "読み込めませんでした")}</div><div class="acts"><button onclick="homeLoad()">もう一度</button></div></div>`;
   }
@@ -1177,6 +1255,7 @@ async function entrySubmit() {
     <div class="urlbox">${esc(url)}</div>
     <button class="btn sub" onclick="copyText('${esc(url)}', this)">URLをコピー</button>
     <a class="btn big" style="display:block;text-align:center;text-decoration:none;margin-top:10px" href="${esc(url)}">マイページを開く</a>`;
+  fitLines($("entry"));
 }
 function copyText(t, btn) {
   const done = () => { btn.textContent = "コピーしました"; };
@@ -1186,6 +1265,9 @@ const MY = { e: params.get("e") || "", k: params.get("k") || "", d: null };
 function myInit() {
   document.body.classList.add("remote-mode");
   $("my").classList.remove("hide");
+  ST.demo = true;
+  audioInit();
+  fetchState(30000).then((j) => { DM.cues = j.cues || {}; }, () => {});
   myLoad();
 }
 async function myLoad() {
@@ -1196,6 +1278,7 @@ function renderMy() {
   const d = MY.d;
   $("myTitle").textContent = d.name; // エントリー番号は歌唱順と取り違えやすいので出さない（2026/12/11 Ryotaさん）
   const v = d.video;
+  demoUnmount();
   $("myBody").innerHTML = `
     <div class="jcard"><div class="hd"><b>歌唱順</b><span>${d.order ? d.order + "番目" : "未定（主催者が決めます）"}</span></div></div>
     <div class="jcard fm">
@@ -1208,7 +1291,7 @@ function renderMy() {
     </div>
     <div class="jcard fm">
       <div class="hd"><b>動画</b><span>${v ? "送信済み" : "まだ"}</span></div>
-      ${v ? `<div class="muted">${esc(v.name)}（${(v.size / 1048576).toFixed(1)}MB）。送り直すと新しい方を使います。</div>` : ""}
+      ${v ? `<div class="muted">${nb(v.name)}${nb(`（${(v.size / 1048576).toFixed(1)}MB）`)}<br>${nb("送り直すと新しい方を使います")}</div>` : ""}
       <input type="file" id="myFile" accept="video/*" style="display:none" onchange="$('myFileName').textContent = this.files[0] ? this.files[0].name + '（' + (this.files[0].size / 1048576).toFixed(1) + 'MB）' : 'まだ選んでいません'">
       <button class="btn sub" style="margin-top:12px" onclick="$('myFile').click()">動画を選ぶ</button>
       <div class="note" id="myFileName" style="word-break:break-all">まだ選んでいません</div>
@@ -1216,18 +1299,92 @@ function renderMy() {
       <progress id="myPg" max="1" value="0" class="hide"></progress>
       <div class="m" id="myUpMsg"></div>
     </div>
-    <div class="jcard"><div class="hd"><b>大画面での見え方</b></div><div id="myPreview" style="position:relative;width:100%;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#000"><div id="myPrevIn" style="position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:#000 url(intro-bg.jpg) center / cover no-repeat"></div></div></div>`;
-  renderMyPreview();
-  ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", renderMyPreview));
+    <div class="jcard"><div class="hd"><b>大画面での見え方</b></div><div id="myPreview"></div><div id="myOps"></div>
+      <p class="muted" style="margin:10px 0 0"><span class="nb">本番の操作は主催者。</span><span class="nb">点数と順位は見本です</span></p></div>`;
+  demoMount();
+  fitLines($("my"));
+  ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", () => { if (DM.idle) demoIdle(); }));
 }
-// 大画面の紹介画面を小さくして見せる。大画面と同じ部品（1920×1080 の紹介画面・文字を枠に収める処理）を、そのまま縮めて使う
-function renderMyPreview() {
-  const box = $("myPreview"), inn = $("myPrevIn"); if (!box || !inn) return;
-  inn.style.transform = `scale(${(box.clientWidth || 320) / 1920})`;
-  inn.innerHTML = introHtml(INTRO_RECTS.name, 60, $("myName").value.trim()) + introHtml(INTRO_RECTS.artist, 120, $("myArtist").value.trim()) + introHtml(INTRO_RECTS.song, 125, $("mySong").value.trim());
-  inn.querySelectorAll(".jfit").forEach((b) => { fitBox(b); centerInk(b.querySelector(".rk-fit-in")); });
+// ---- 自分の演出を通しで試す（2026/12/23 Ryotaさん） ----
+// 本番の大画面と同じ部品（#stage-panel と #stgVideo）を、このページの枠の中へ移して縮めて動かす。動き・秒数・音の出し方は本番と同じ
+const DM = { idle: true, seen: false, cues: {}, vid: null, pct: 0, err: false };
+function demoC() {
+  const d = MY.d;
+  return { order: 1, name: $("myName").value.trim(), artist: $("myArtist").value.trim(), song: $("mySong").value.trim(), videoFolder: d.video ? d.videoFolder : "",
+    scores: [90, 90, 90, 90, 90], total: 450, judgeNames: [1, 2, 3, 4, 5].map((i) => "審査員" + i) };
 }
-addEventListener("resize", () => { if (MY.d) renderMyPreview(); });
+function demoUnmount() { stopRun(); hideVideo(); ST.box = null; document.body.append($("stage-panel"), $("stgVideo")); $("stage-panel").classList.remove("on"); }
+function demoMount() {
+  ST.box = $("myPreview"); ST.box.append($("stage-panel"), $("stgVideo"));
+  const v = MY.d.video;
+  if (DM.vid !== (v && v.id)) { // 動画を送り直したら、取り込み直す
+    Object.values(ST.vids).forEach((x) => URL.revokeObjectURL(x.url));
+    ST.vids = {}; VA.folder = null; VA.buf = null; $("stgVideo").removeAttribute("src"); DM.vid = v ? v.id : null; DM.pct = 0; DM.err = false; DM.loading = false;
+  }
+  demoIdle();
+}
+function demoIdle() { stopRun(); DM.idle = true; DM.seen = false; showIntro(demoC(), true); demoRender(); }
+async function demoLoad() {
+  const v = MY.d.video, folder = MY.d.videoFolder;
+  if (!v || DM.loading || ST.vids[folder]) return;
+  DM.loading = true; DM.err = false; DM.pct = 0;
+  const id = v.id, CH = 8388608, n = Math.max(1, Math.ceil(v.size / CH)), parts = []; let next = 0, got = 0, bad = false, mime = "";
+  await Promise.all([1, 2, 3, 4].map(async () => {
+    while (next < n && !bad) {
+      const i = next++, u = await chunkBytes(id, i * CH);
+      if (DM.vid !== id) return;
+      if (!u) { bad = true; return; }
+      parts[i] = u; mime = u.mime || mime; DM.pct = Math.round(++got / n * 100); demoRender();
+    }
+  }));
+  if (DM.vid !== id) return;
+  DM.loading = false;
+  if (bad) { DM.err = true; demoRender(); return; }
+  // 大きい動画（120MB〜）は、音を取り出すとスマホのメモリが足りなくなるおそれがあるので、動画そのものの音で流す
+  ST.vids[folder] = { url: URL.createObjectURL(new Blob(parts, { type: mime || "video/mp4" })), big: v.size > 120 * 1048576 };
+  $("stgVideo").src = ST.vids[folder].url;
+  prepareVideoAudio(folder);
+  demoRender();
+}
+function demoRender() {
+  const el = $("myOps"); if (!el) return;
+  const c = demoC(), ready = !!ST.vids[c.videoFolder], s = DM.idle ? "idle" : ST.screen, v = $("stgVideo");
+  const vid = !c.videoFolder ? "動画がまだありません" : ready ? "▶ 動画スタート" : DM.err ? "動画を取り込めませんでした。もう一度" : `動画を取り込み中… ${DM.pct}%`;
+  const vidBtn = [vid, DM.err ? "load" : "video", !ready && !DM.err];
+  let main, subs = [];
+  if (s === "idle") main = ["▶ 登場（名前と音楽）", "show"];
+  else if (s === "intro") {
+    if (DM.seen || !c.videoFolder) { main = ["▶ 採点画面へ", "judge"]; subs.push(c.videoFolder ? ["動画をもう一度", "video"] : ["動画がまだありません", "", true]); }
+    else { main = vidBtn; subs.push(["♪ 音楽をもう一度", "show"]); }
+  } else if (s === "video") {
+    main = ST.vpaused ? ["▶ 続きから", "resume"] : [`再生中　${mmss(Math.floor(v.currentTime || 0))} / ${mmss(Math.floor(v.duration || 0))}`, "", true];
+    if (!ST.vpaused) subs.push(["⏸ 一時停止", "pause"]);
+    subs.push(["最初から", "restart"], ["次へ進む", "skip"]);
+  } else if (s === "judge") main = ["▶ 演出スタート", "start"];
+  else if (s === "running") main = ["演出中…", "", true];
+  else main = ["もう一度、最初から", "reset"];
+  if (["intro", "judge", "running"].includes(s)) subs.push(["最初に戻る", "reset"]);
+  const b = (x, cls) => `<button${cls ? ` class="${cls}"` : ""} ${x[2] ? "disabled" : ""} onclick="demoDo('${x[1]}')">${esc(x[0])}</button>`;
+  setHtml("myOps", (main[2] ? "" : `<div class="opnext">${s === "idle" ? "押すと本番の流れを試せます（音あり）" : "次に押すボタン"}</div>`) + b(main, "btn big") + (subs.length ? `<div class="vctl">${subs.map((x) => b(x)).join("")}</div>` : ""));
+  fitLines(el);
+}
+async function demoDo(mode) {
+  onUserTouch();
+  // 音の準備ができるのを待ってから動かす（最初の1回だけ、少し待つことがある）
+  const t0 = Date.now();
+  while (!(AU.ac && AU.ac.state === "running" && AU.buf && AU.ibuf) && Date.now() - t0 < 2500) await sleep(50);
+  const c = demoC();
+  if (mode === "show") { stopRun(); DM.idle = false; showIntro(c); demoLoad(); }
+  else if (mode === "load") demoLoad();
+  else if (mode === "video") { stopRun(); DM.seen = true; playVideo(c); }
+  else if (mode === "skip") { stopRun(); showIntro(c, true); }
+  else if (mode === "judge") { stopRun(); prepareStage(c); ST.screen = "judge"; }
+  else if (mode === "start") { stopRun(); prepareStage(c); startPerformance(DM.cues, [{ name: c.name, total: 450 }, { name: "見本A", total: 440 }, { name: "見本B", total: 430 }]); }
+  else if (mode === "reset") { demoIdle(); return; }
+  else videoCtl(mode);
+  demoRender();
+}
+addEventListener("resize", () => { if (ST.demo && ST.box) resizeStage(); });
 async function mySave() {
   const m = $("mySaveMsg"), name = $("myName").value.trim();
   if (!name) { m.style.color = "#ff8a8a"; m.textContent = "エントリー名を入れてください"; return; }
@@ -1294,6 +1451,7 @@ function renderJudge() {
     return `<div class="jcard" data-e="${esc(c.entryNo)}"><div class="hd"><b>${esc(c.order)}. ${esc(c.name)}</b>${has ? `<span class="status-label status-done">送信済: ${esc(c.myScore)}点</span>` : `<span class="status-label status-none">未送信</span>`}</div>
       <div class="row2"><input type="number" inputmode="numeric" min="0" max="${esc(JG.data.maxScore)}" placeholder="点数" value="${has ? esc(c.myScore) : ""}"><button>送信</button></div><div class="m"></div></div>`;
   }).join("") : `<p class="muted">出場者がいません</p>`;
+  fitLines($("judge"));
   $("jList").querySelectorAll(".jcard").forEach((card) => { card.querySelector("button").onclick = () => judgeSubmit(card); });
 }
 async function judgeSubmit(card) {

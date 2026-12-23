@@ -180,8 +180,6 @@
   <div id="pending" class="muted">読み込み中…</div>
   <h3 style="margin-top:30px">現在のトップ5</h3>
   <div id="top5" class="muted">読み込み中…</div>
-  <h3 style="margin-top:30px">審査員用URL</h3>
-  <button class="btn sub" onclick="copyJudgeUrls()">📋 全員のURLをまとめてコピー</button>
 </div>
 
 <!-- 審査員（スマホ）：?role=judge&j=番号 -->
@@ -1088,13 +1086,12 @@ function renderTop5() {
 }
 // 審査員5人分のURLをまとめてコピーする（そのままオープンチャットに貼る。文面は前のアプリと同じ）
 function judgeUrl(i) { return `${baseUrl()}?role=judge&j=${i}${keepQuery()}`; }
-function judgeNames() { return HOME.judgeNames || (contestants()[0] || {}).judgeNames || null; }
 function judgeUrlsText() {
-  const names = judgeNames();
+  const names = HOME.judgeNames;
   return "【採点画面URL】\n" + [1, 2, 3, 4, 5].map((i) => `■ ${names[i - 1] || "審査員" + i}\n${judgeUrl(i)}`).join("\n\n");
 }
 function copyJudgeUrls() {
-  if (!judgeNames()) { uiAlert("データを読み込み中です。少し待ってからもう一度押してください。"); return; }
+  if (!HOME.judgeNames) { uiAlert("データを読み込み中です。少し待ってからもう一度押してください。"); return; }
   navigator.clipboard.writeText(judgeUrlsText()).then(() => uiToast("コピーしました"), () => uiAlert("コピーできませんでした。もう一度押してください。"));
 }
 

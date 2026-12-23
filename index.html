@@ -1100,6 +1100,7 @@ function renderSel() {
   const main = $("btnStart"), sub = $("btnSub"), sub2 = $("btnSub2");
   const btn = (el, text, mode, dis) => { el.classList.remove("hide"); if (el.textContent !== text) el.textContent = text; el.dataset.mode = mode; el.disabled = !!dis; fitLines(el.parentElement); };
   sub.classList.add("hide"); sub2.classList.add("hide"); sub.classList.remove("arm"); $("vidCtl").classList.add("hide");
+  if (st && st.screen === "video") RM.vplayed = String(st.order);
   if (st && st.screen === "video") { renderVidCtl(st, same, btn, main, sub); return; }
   // 流れ（2026/12/10 Ryotaさん）：▶ 登場（名前と音楽）→ ▶ 動画スタート → 終わると紹介画面に戻る → 採点 → ▶ 採点画面へ → ▶ 演出スタート
   if (!same || st.screen === "standby") {
@@ -1110,9 +1111,15 @@ function renderSel() {
     const ready = c.videoFolder && (st.vids || []).includes(c.videoFolder);
     const vidLabel = !c.videoFolder ? "" : ready ? "▶ 動画スタート" : (st.vdone < st.vtotal || st.vtotal < 0 ? "動画を取り込み中…" : "動画が見つかりません");
     const judgeLabel = missing.length === 0 ? "▶ 採点画面へ（5人そろいました）" : `▶ 採点画面へ（あと${missing.length}人）`;
-    if (c.videoFolder && missing.length > 0) { btn(main, vidLabel, "video", !ready); btn(sub, judgeLabel, "judge"); }
+    const played = RM.vplayed === String(c.order); // 見終わったら、一番上は次に進むボタンにする（続けて押しても、動画がもう一度流れない）
+    if (c.videoFolder && missing.length > 0 && !played) { btn(main, vidLabel, "video", !ready); btn(sub, judgeLabel, "judge"); }
     else { btn(main, judgeLabel, "judge"); if (c.videoFolder) btn(sub, vidLabel.replace("動画スタート", "動画をもう一度"), "video", !ready); }
     btn(sub2, "♪ 登場の音楽をもう一度", "music");
+    return;
+  }
+  if (st.screen === "ranking") {
+    const n = nextOf(c);
+    btn(main, n ? `▶ 次の人へ　${n.order}. ${n.name}` : "全員終わりました", "next", !n);
     return;
   }
   const why = startBlocker(c, missing.length);
@@ -1147,9 +1154,16 @@ function vidTap(mode) {
 }
 function hasIntro(c) { return !!(c && (c.artist || c.song || c.videoFolder)); }
 function showMsg(c) { return { t: hasIntro(c) ? "intro" : "prepare", c: stagePayload(c) }; }
+// ランキングの次に進む人：歌唱順でこの人より後ろの、まだ演出していない人。後ろにいなければ、とばした人に戻る（2026/12/23 Ryotaさん）
+function nextOf(c) {
+  const rest = contestants().filter((x) => !RM.shown.has(String(x.order)) && String(x.order) !== String(c.order)).sort((a, b) => a.order - b.order);
+  return rest.find((x) => Number(x.order) > Number(c.order)) || rest[0] || null;
+}
 function doMode(mode) {
   if (mode === "vstop" || mode === "resume") { vidTap(mode); return; }
   const c = RM.sel !== null ? findC(RM.sel) : null; if (!c) return;
+  if (mode === "next") { const n = nextOf(c); if (n && stageOpen()) { pick(n.order); doMode("show"); } return; }
+  if (mode === "show") RM.vplayed = null;
   const p = stagePayload(c);
   const go = (m, screen) => { if (send(m)) { RM.stage.screen = screen; RM.stage.order = c.order; renderSel(); } };
   if (mode === "show") go(hasIntro(c) ? { t: "intro", c: p } : { t: "prepare", c: p }, hasIntro(c) ? "intro" : "judge");
@@ -1159,7 +1173,11 @@ function doMode(mode) {
   else if (mode === "back") go({ t: "intro", c: p, silent: true }, "intro");
   else if (mode === "start") sendStart();
 }
-function mainAction() { doMode($("btnStart").dataset.mode); }
+// 続けて2回押しても、1つしか進まない
+function mainAction() {
+  if (Date.now() - (RM.tapAt || 0) < 1000) return;
+  RM.tapAt = Date.now(); doMode($("btnStart").dataset.mode);
+}
 function subAction() { doMode($("btnSub").dataset.mode); }
 function sub2Action() { doMode($("btnSub2").dataset.mode); }
 // 演出スタートを押せない理由（押せるなら空）。押したらすぐ始まるよう、大画面にこの人が出ていて音の準備もできてから押せるようにする（2026/12/10 Ryotaさん）

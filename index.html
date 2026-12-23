@@ -88,7 +88,7 @@
   .btn { transition: transform .2s ease, box-shadow .2s ease; } /* 文字の大きさまでゆっくり変わると、fitLines が正しく測れない */
   /* ひとかたまりの情報は途中で改行しない（2026/12/23 Ryotaさん）。.nb は区切りの位置でだけ改行する。.btn と一覧の名前は1行のまま、入らなければ fitLines が小さくする */
   .nb { display: inline-block; max-width: 100%; }
-  .btn, .topbtn, .vctl button, .item .n, .item .s, .jcard .hd b, .rk b, #selName, #selSong, .say { white-space: nowrap; }
+  .btn, .topbtn, .vctl button, .item .n, .item .s, .jcard .hd b, .rk b, #selName, #selSong, #selAlt div, .say { white-space: nowrap; }
   .item > div:first-child { flex: 1 1 0; min-width: 0; }
   .item .sc { margin-right: 6px; }
   .item { flex-wrap: wrap; } .item .s.full { flex: 0 0 100%; min-width: 0; max-width: 100%; margin-top: 0; }
@@ -102,12 +102,14 @@
   .jcard { border: 1px solid var(--gold-dark); border-radius: 12px; padding: 14px; margin-bottom: 14px; background: rgba(40,0,0,.6); }
   .jcard .hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
   .jcard .hd b { color: var(--gold); font-size: 20px; }
+  .jcard label.sw { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; padding: 12px; border: 1px solid #555; border-radius: 8px; color: #fff; font-size: 16px; font-weight: bold; white-space: nowrap; }
+  .jcard label.sw input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #DBB205; }
   .jcard .row2 { display: flex; gap: 10px; }
   .jcard input { flex: 1; min-width: 0; padding: 12px; font-size: 26px; border: 2px solid #555; border-radius: 8px; text-align: right; font-weight: bold; background: #000; color: var(--gold); }
   .jcard button { padding: 0 22px; font-size: 18px; border: 0; border-radius: 8px; background: linear-gradient(135deg, #DBB205, #B8860B); color: #000; font-weight: bold; }
   .jcard button:disabled { background: #444; color: #777; }
   .fm label { display: block; color: var(--gold); font-weight: bold; margin: 14px 0 6px; }
-  .fm input[type=text] { width: 100%; box-sizing: border-box; padding: 12px; font-size: 18px; border: 2px solid #555; border-radius: 8px; background: #000; color: #fff; }
+  .fm input[type=text] { text-align: left; width: 100%; box-sizing: border-box; padding: 12px; font-size: 18px; border: 2px solid #555; border-radius: 8px; background: #000; color: #fff; }
   .fm .note { font-size: 13px; color: #aaa; margin-top: 4px; }
   .urlbox { word-break: break-all; background: #111; border: 1px dashed var(--gold-dark); padding: 10px; border-radius: 8px; font-size: 14px; margin: 8px 0; }
   .ordrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
@@ -179,6 +181,7 @@
   <div id="selCard" class="card hide">
     <div class="nm" id="selName"></div>
     <div class="muted" id="selSong" style="margin:-6px 0 10px"></div>
+    <div class="muted" id="selAlt" style="margin-bottom:8px"></div>
     <div class="chips" id="selChips"></div>
     <div class="say" id="selSay"></div>
     <button class="btn btn-success big" id="btnStart" onclick="mainAction()">▶ 演出スタート</button>
@@ -517,7 +520,7 @@ function broadcast() { ST.conns.forEach(sendStatus); if (ST.demo) demoRender(); 
 function stageReceive(conn, m) {
   if (!m || typeof m !== "object") return;
   if (m.t === "ping") { sendStatus(conn); return; }
-  if (m.t === "intro" && m.c) { stopRun(); showIntro(m.c, !!m.silent); }
+  if (m.t === "intro" && m.c) { stopRun(); showIntro(m.c, !!m.silent, false, !!m.after); }
   else if (m.t === "video" && m.c) { stopRun(); playVideo(m.c); }
   else if (m.t === "vctl") videoCtl(m.a);
   else if (m.t === "prepare" && m.c) { stopRun(); prepareStage(m.c); ST.screen = "judge"; }
@@ -539,7 +542,7 @@ function prepareStage(c, cut) {
   panel.classList.remove("ranking-mode");
   $("screen-ranking").style.display = "none";
   $("screen-judge").style.display = "block";
-  $("stg-name").innerHTML = jfitHtml(JUDGE_INSETS.name, 55, c.name);
+  $("stg-name").innerHTML = jfitHtml(JUDGE_INSETS.name, 55, lastName(c));
   $("stg-total").innerHTML = jfitHtml(JUDGE_INSETS.total, 130, c.total, true);
   $("stg-total").classList.remove("reveal", "flash");
   const wrapper = $("stg-scores");
@@ -609,7 +612,12 @@ const INTRO_RECTS = {
   song: { l: 160, t: 583, w: 1600, h: 135 }
 };
 function introHtml(r, max, text) { return text ? jfitHtml(r, max, text).replace('class="jfit', 'class="jfit intro-gold') : ""; }
-function showIntro(c, silent, cut) {
+// after：動画の後の画面。本人が文字を変えていれば、それを出す（2026/12/23 Ryotaさん）
+// 採点画面とランキングに出す名前：動画の後の名前があれば、それ（サプライズ乱入で名前が変わる人のため）
+function lastName(c) { return (c.after && c.after[0]) || c.name; }
+function slideText(c, after) { return (after ? c.after : c.before) || [c.name, c.artist, c.song]; }
+function showIntro(c, silent, cut, after) {
+  const tx = slideText(c, after);
   const fade = cut ? null : ghost();
   hideVideo(cut);
   $("screen-flame").style.display = "none";
@@ -618,9 +626,10 @@ function showIntro(c, silent, cut) {
   panel.classList.add("on"); panel.classList.remove("ranking-mode");
   $("screen-judge").style.display = "none";
   $("screen-ranking").style.display = "none";
-  $("intro-name").innerHTML = introHtml(INTRO_RECTS.name, 60, c.name);
-  $("intro-artist").innerHTML = introHtml(INTRO_RECTS.artist, 120, c.artist);
-  $("intro-song").innerHTML = introHtml(INTRO_RECTS.song, 125, c.song);
+  $("intro-name").innerHTML = introHtml(INTRO_RECTS.name, 60, tx[0]);
+  $("intro-artist").innerHTML = introHtml(INTRO_RECTS.artist, 120, tx[1]);
+  $("intro-song").innerHTML = introHtml(INTRO_RECTS.song, 125, tx[2]);
+  $("screen-intro").style.backgroundImage = tx[0] ? "" : "url(flame-bg.jpg)"; // 1段目が空なら、枠も出さない
   if (!silent) playIntroMusic();
   if (c.videoFolder) prepareVideoAudio(c.videoFolder);
   $("screen-intro").style.display = "block";
@@ -726,7 +735,7 @@ async function playVideo(c) {
   v.classList.add("on");
   ST.screen = "video"; ST.order = c.order; ST.vfolder = c.videoFolder; ST.vsec = -1; broadcast();
   // 動画が終わったら紹介画面に戻す（音楽は鳴らさない）。採点中はこの画面のまま（2026/12/10 Ryotaさん）
-  v.onended = () => { stopVideoAudio(); showIntro(c, true); broadcast(); };
+  v.onended = () => { stopVideoAudio(); showIntro(c, true, false, true); broadcast(); };
   v.ontimeupdate = () => { const t = Math.floor(v.currentTime); if (t !== ST.vsec) { ST.vsec = t; broadcast(); } }; // 司会に再生の時間を知らせる
   tryResume();
   if (!item.big) { try { await Promise.race([prepareVideoAudio(c.videoFolder), sleep(8000)]); } catch (e) {} }
@@ -1068,7 +1077,7 @@ function renderAll() {
 }
 // 1行に収まらない文字は、改行せずに小さくする
 function fitLines(root) {
-  (root || document).querySelectorAll(".btn, .vctl button, .item .n, .item .s, .jcard .hd b, #selName, #selSong, .say").forEach((el) => {
+  (root || document).querySelectorAll(".btn, .vctl button, .item .n, .item .s, .jcard .hd b, #selName, #selSong, #selAlt div, .say").forEach((el) => {
     if (!el.offsetParent) return;
     el.style.fontSize = ""; el.style.whiteSpace = "";
     if (el.scrollWidth <= el.clientWidth) return;
@@ -1095,6 +1104,7 @@ function renderSel() {
   else { say.className = "say wait"; say.innerHTML = nb(`あと${missing.length}人：`) + missing.map((n, i) => nb(n + (i < missing.length - 1 ? "・" : ""))).join(""); }
   setHtml("selOrder", RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="selOrdIn" value="${esc(c.order)}"><button onclick="setOrderUI(${esc(c.entryNo)}, $('selOrdIn').value)">変える</button><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">未定に戻す</button></div>` : "");
   $("selSong").innerHTML = (c.artist || c.song ? songHtml(c.artist, c.song) : "") + (c.videoFolder ? nb("（動画あり）") : "");
+  setHtml("selAlt", [["動画の前", c.before], ["動画の後", c.after]].filter((x) => x[1]).map((x) => `<div>${nb(x[0] + "：")}${x[1].map((t, i) => nb((t || "（なし）") + (i < 2 ? " /" : ""))).join(" ")}</div>`).join(""));
   const st = stageOpen() ? RM.stage : null;
   const same = !!(st && String(st.order) === String(c.order));
   const main = $("btnStart"), sub = $("btnSub"), sub2 = $("btnSub2");
@@ -1111,7 +1121,7 @@ function renderSel() {
     const ready = c.videoFolder && (st.vids || []).includes(c.videoFolder);
     const vidLabel = !c.videoFolder ? "" : ready ? "▶ 動画スタート" : (st.vdone < st.vtotal || st.vtotal < 0 ? "動画を取り込み中…" : "動画が見つかりません");
     const judgeLabel = missing.length === 0 ? "▶ 採点画面へ（5人そろいました）" : `▶ 採点画面へ（あと${missing.length}人）`;
-    const played = RM.vplayed === String(c.order); // 見終わったら、一番上は次に進むボタンにする（続けて押しても、動画がもう一度流れない）
+    const played = seenVideo(c); // 見終わったら、一番上は次に進むボタンにする（続けて押しても、動画がもう一度流れない）
     if (c.videoFolder && missing.length > 0 && !played) { btn(main, vidLabel, "video", !ready); btn(sub, judgeLabel, "judge"); }
     else { btn(main, judgeLabel, "judge"); if (c.videoFolder) btn(sub, vidLabel.replace("動画スタート", "動画をもう一度"), "video", !ready); }
     btn(sub2, "♪ 登場の音楽をもう一度", "music");
@@ -1148,12 +1158,13 @@ function vidTap(mode) {
   ARM.mode = "";
   if (mode === "vstop") {
     const c = findC(st.order); if (!c) return;
-    if (send({ t: "intro", c: stagePayload(c), silent: true })) st.screen = "intro";
+    if (send({ t: "intro", c: stagePayload(c), silent: true, after: true })) st.screen = "intro";
   } else if (send({ t: "vctl", a: mode })) st.vpaused = mode === "pause" || (mode === "back10" && st.vpaused);
   renderSel();
 }
-function hasIntro(c) { return !!(c && (c.artist || c.song || c.videoFolder)); }
-function showMsg(c) { return { t: hasIntro(c) ? "intro" : "prepare", c: stagePayload(c) }; }
+function hasIntro(c) { return !!(c && (c.artist || c.song || c.videoFolder || c.before)); }
+function seenVideo(c) { return RM.vplayed === String(c.order); }
+function showMsg(c) { return { t: hasIntro(c) ? "intro" : "prepare", c: stagePayload(c), after: seenVideo(c) }; }
 // ランキングの次に進む人：歌唱順でこの人より後ろの、まだ演出していない人。後ろにいなければ、とばした人に戻る（2026/12/23 Ryotaさん）
 function nextOf(c) {
   const rest = contestants().filter((x) => !RM.shown.has(String(x.order)) && String(x.order) !== String(c.order)).sort((a, b) => a.order - b.order);
@@ -1167,10 +1178,10 @@ function doMode(mode) {
   const p = stagePayload(c);
   const go = (m, screen) => { if (send(m)) { RM.stage.screen = screen; RM.stage.order = c.order; renderSel(); } };
   if (mode === "show") go(hasIntro(c) ? { t: "intro", c: p } : { t: "prepare", c: p }, hasIntro(c) ? "intro" : "judge");
-  else if (mode === "music") go({ t: "intro", c: p }, "intro");
+  else if (mode === "music") go({ t: "intro", c: p, after: seenVideo(c) }, "intro");
   else if (mode === "video") go({ t: "video", c: p }, "video");
   else if (mode === "judge") go({ t: "prepare", c: p }, "judge");
-  else if (mode === "back") go({ t: "intro", c: p, silent: true }, "intro");
+  else if (mode === "back") go({ t: "intro", c: p, silent: true, after: seenVideo(c) }, "intro");
   else if (mode === "start") sendStart();
 }
 // 続けて2回押しても、1つしか進まない
@@ -1209,7 +1220,7 @@ function rankOf(order) {
   if (!me) return null;
   return { rank: ranks.filter((x) => x.total > me.total).length + 1, ties: ranks.filter((x) => x.total === me.total).length };
 }
-function stagePayload(c) { return { order: c.order, entryNo: c.entryNo, name: c.name, artist: c.artist, song: c.song, videoFolder: c.videoFolder, total: c.total, scores: c.scores, judgeNames: c.judgeNames }; }
+function stagePayload(c) { return { order: c.order, entryNo: c.entryNo, name: c.name, artist: c.artist, song: c.song, videoFolder: c.videoFolder, before: c.before, after: c.after, total: c.total, scores: c.scores, judgeNames: c.judgeNames }; }
 // 出場者を押すと選ぶだけ。大画面に出すのは「▶ 登場」を押したとき（2026/12/10 Ryotaさん「司会が言ってからポチッと」）
 function pick(order) {
   RM.sel = String(order); localStorage.setItem(ID_PREFIX + "sel", RM.sel); renderAll();
@@ -1384,18 +1395,44 @@ function renderMy() {
       <progress id="myPg" max="1" value="0" class="hide"></progress>
       <div class="m" id="myUpMsg"></div>
     </div>
+    <div class="jcard fm">
+      <div class="hd"><b>動画の前と後の文字</b></div>
+      ${SLIDES.map((x) => `<label class="sw"><input type="checkbox" id="${x.k}On" ${d[x.k] ? "checked" : ""} onchange="slideToggle('${x.k}')">${x.t}の文字を変える</label>
+      <div id="${x.k}Box" class="${d[x.k] ? "" : "hide"}">${[x.k === "after" ? "名前（採点画面とランキングにも出ます）" : "名前", "アーティスト名", "曲名"].map((t, i) => `<label>${t}</label><input type="text" id="${x.k}${i}" maxlength="60" placeholder="空けると出ません" value="${esc((d[x.k] || [])[i] || "")}">`).join("")}</div>`).join("")}
+      <button class="btn big" style="margin-top:16px" id="mySave2" onclick="mySave()">保存する</button>
+      <div class="m" id="mySaveMsg2"></div>
+    </div>
     <div class="jcard"><div class="hd"><b>大画面での見え方</b></div><div id="myPreview"></div><div id="myOps"></div>
       <p class="muted" style="margin:10px 0 0"><span class="nb">本番の操作は主催者。</span><span class="nb">点数と順位は見本です</span></p></div>`;
   demoMount();
   fitLines($("my"));
-  ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", () => { if (DM.idle) showIntro(demoC(), true, true); }));
+  ["myName", "myArtist", "mySong"].forEach((id) => $(id).addEventListener("input", () => demoEdit(false)));
+  SLIDES.forEach((x) => [0, 1, 2].forEach((i) => $(x.k + i).addEventListener("input", () => demoEdit(x.k === "after"))));
+}
+const SLIDES = [{ k: "before", t: "動画の前" }, { k: "after", t: "動画の後" }];
+// 変えないとき、または名前・アーティスト名・曲名と同じときは null（あとで曲名を直したら、一緒に変わるように）
+function slideVal(k) {
+  if (!$(k + "On").checked) return null;
+  const a = [0, 1, 2].map((i) => $(k + i).value.trim());
+  return a.join("\n") === ["myName", "myArtist", "mySong"].map((id) => $(id).value.trim()).join("\n") ? null : a;
+}
+function slideToggle(k) {
+  const on = $(k + "On").checked;
+  $(k + "Box").classList.toggle("hide", !on);
+  if (on && ![0, 1, 2].some((i) => $(k + i).value)) ["myName", "myArtist", "mySong"].forEach((id, i) => { $(k + i).value = $(id).value; });
+  demoEdit(k === "after");
+}
+// 直している画面を、その場で見せる。通しで試している途中なら、そこでやめる
+function demoEdit(after) {
+  if (!DM.idle) demoIdle();
+  showIntro(demoC(), true, true, after);
 }
 // ---- 自分の演出を通しで試す（2026/12/23 Ryotaさん） ----
 // 本番の大画面と同じ部品（#stage-panel と #stgVideo）を、このページの枠の中へ移して縮めて動かす。動き・秒数・音の出し方は本番と同じ
 const DM = { idle: true, seen: false, cues: {}, vid: null, pct: 0, err: false };
 function demoC() {
   const d = MY.d;
-  return { order: 1, name: $("myName").value.trim(), artist: $("myArtist").value.trim(), song: $("mySong").value.trim(), videoFolder: d.video ? d.videoFolder : "",
+  return { order: 1, name: $("myName").value.trim(), artist: $("myArtist").value.trim(), song: $("mySong").value.trim(), videoFolder: d.video ? d.videoFolder : "", before: slideVal("before"), after: slideVal("after"),
     scores: [90, 90, 90, 90, 90], total: 450, judgeNames: [1, 2, 3, 4, 5].map((i) => "審査員" + i) };
 }
 function demoUnmount() { stopRun(); hideVideo(true); document.querySelectorAll(".ghost").forEach((g) => g.remove()); ST.box = null; document.body.append($("stage-panel"), $("stgVideo")); $("stage-panel").classList.remove("on"); }
@@ -1459,27 +1496,29 @@ async function demoDo(mode) {
   const t0 = Date.now();
   while (!(AU.ac && AU.ac.state === "running" && AU.buf && AU.ibuf) && Date.now() - t0 < 2500) await sleep(50);
   const c = demoC();
-  if (mode === "show") { stopRun(); DM.idle = false; showIntro(c); demoLoad(); }
+  if (mode === "show") { stopRun(); if (DM.idle) DM.seen = false; DM.idle = false; showIntro(c, false, false, DM.seen); demoLoad(); }
   else if (mode === "load") demoLoad();
   else if (mode === "video") { stopRun(); DM.seen = true; playVideo(c); }
-  else if (mode === "skip") { stopRun(); showIntro(c, true); }
+  else if (mode === "skip") { stopRun(); showIntro(c, true, false, true); }
   else if (mode === "judge") { stopRun(); prepareStage(c); ST.screen = "judge"; }
-  else if (mode === "start") { stopRun(); prepareStage(c, true); startPerformance(DM.cues, [{ name: c.name, total: 450 }, { name: "見本A", total: 440 }, { name: "見本B", total: 430 }]); }
+  else if (mode === "start") { stopRun(); prepareStage(c, true); startPerformance(DM.cues, [{ name: lastName(c), total: 450 }, { name: "見本A", total: 440 }, { name: "見本B", total: 430 }]); }
   else if (mode === "reset") { demoIdle(); return; }
   else videoCtl(mode);
   demoRender();
 }
 addEventListener("resize", () => { if (ST.demo && ST.box) resizeStage(); });
 async function mySave() {
-  const m = $("mySaveMsg"), name = $("myName").value.trim();
-  if (!name) { m.style.color = "#ff8a8a"; m.textContent = "エントリー名を入れてください"; return; }
-  $("mySave").disabled = true; m.style.color = "#9cc8ff"; m.textContent = "保存中…";
+  const name = $("myName").value.trim(), before = slideVal("before"), after = slideVal("after"), J = (x) => x ? JSON.stringify(x) : "";
+  const msg = (color, t) => ["mySaveMsg", "mySaveMsg2"].forEach((id) => { $(id).style.color = color; $(id).textContent = t; });
+  const lock = (on) => ["mySave", "mySave2"].forEach((id) => { $(id).disabled = on; });
+  if (!name) { msg("#ff8a8a", "エントリー名を入れてください"); return; }
+  lock(true); msg("#9cc8ff", "保存中…");
   try {
-    await gasGet({ api: "myUpdate", e: MY.e, k: MY.k, name, artist: $("myArtist").value.trim(), song: $("mySong").value.trim() }, 30000);
-    m.style.color = "#7CFC9A"; m.textContent = "保存しました";
-    MY.d.name = name; MY.d.artist = $("myArtist").value.trim(); MY.d.song = $("mySong").value.trim(); $("myTitle").textContent = name;
-  } catch (e) { m.style.color = "#ff8a8a"; m.textContent = e.gas ? e.message : "保存できませんでした。もう一度押してください。"; }
-  finally { $("mySave").disabled = false; }
+    await gasGet({ api: "myUpdate", e: MY.e, k: MY.k, name, artist: $("myArtist").value.trim(), song: $("mySong").value.trim(), slides: "1", before: J(before), after: J(after) }, 30000);
+    msg("#7CFC9A", "保存しました");
+    Object.assign(MY.d, { name, artist: $("myArtist").value.trim(), song: $("mySong").value.trim(), before, after }); $("myTitle").textContent = name;
+  } catch (e) { msg("#ff8a8a", e.gas ? e.message : "保存できませんでした。もう一度押してください。"); }
+  finally { lock(false); }
 }
 // 動画は GAS を通さず、ドライブへ直接 8MB ずつ送る。GAS は「この人のフォルダに1本だけ入れてよい送り先」を作るだけ
 async function myUpload() {

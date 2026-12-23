@@ -166,11 +166,11 @@
   <h3 style="margin-top:30px">現在のトップ5</h3>
   <div id="top5" class="muted">読み込み中…</div>
   <h3 style="margin-top:30px">審査員用URL</h3>
-  <p class="muted">スプシ「爆唱王 次回版」の「審査員」シートのD列にあります。合言葉つきなので、本人にだけ送ってください。</p>
+  <button class="btn sub" onclick="copyJudgeUrls()">📋 全員のURLをまとめてコピー</button>
   <button class="btn sub" style="margin-top:20px" onclick="clearShown()">「演出済み」の印をすべて消す</button>
 </div>
 
-<!-- 審査員（スマホ）：?role=judge&j=番号&k=合言葉 -->
+<!-- 審査員（スマホ）：?role=judge&j=番号 -->
 <div id="judge" class="mobile-container remote hide">
   <h2><span id="jTitle">採点</span></h2>
   <p class="muted">点数を入れて「送信」を押します。送ったあとも直せます。</p>
@@ -1073,6 +1073,17 @@ function renderTop5() {
   const medals = { 1: "🥇", 2: "🥈", 3: "🥉" };
   $("top5").innerHTML = rows.length ? rows.map((r) => `<div class="rk"><div>${medals[r.rank] || r.rank + "位"} <b>${esc(r.name)}</b></div><div class="t">${esc(r.total)}</div></div>`).join("") : `<p class="muted">まだ採点結果がありません</p>`;
 }
+// 審査員5人分のURLをまとめてコピーする（そのままオープンチャットに貼る。文面は前のアプリと同じ）
+function judgeUrlsText() {
+  const names = contestants()[0].judgeNames || [];
+  const base = location.origin + location.pathname;
+  return "【採点画面URL】\n" + [1, 2, 3, 4, 5].map((i) => `■ ${names[i - 1] || "審査員" + i}\n${base}?role=judge&j=${i}`).join("\n\n");
+}
+function copyJudgeUrls() {
+  if (!contestants().length) { uiAlert("データを読み込み中です。少し待ってからもう一度押してください。"); return; }
+  navigator.clipboard.writeText(judgeUrlsText()).then(() => uiToast("コピーしました"), () => uiAlert("コピーできませんでした。もう一度押してください。"));
+}
+
 // ================= 歌唱順（司会・主催者） =================
 function renderPending() {
   const list = (RM.data && RM.data.pending) || [];
@@ -1212,8 +1223,8 @@ async function myUpload() {
 }
 
 // ================= 審査員（スマホ） =================
-// ?role=judge&j=番号&k=合言葉。合言葉はスプシ「審査員」シートにある。点数は「出場者」シートの点数①〜⑤へ GAS が書く
-const JG = { j: params.get("j") || "", k: params.get("k") || "", data: null };
+// ?role=judge&j=番号。開けばすぐ採点できる（2026/12/23 Ryotaさん「前の仕様がいい」）。点数は「出場者」シートの点数①〜⑤へ GAS が書く
+const JG = { j: params.get("j") || "", data: null };
 function judgeInit() {
   document.body.classList.add("remote-mode");
   $("judge").classList.remove("hide");
@@ -1221,7 +1232,7 @@ function judgeInit() {
 }
 async function judgeLoad() {
   try {
-    const d = await gasGet({ api: "judge", j: JG.j, k: JG.k }, 30000);
+    const d = await gasGet({ api: "judge", j: JG.j }, 30000);
     JG.data = d;
     const mark = ["①", "②", "③", "④", "⑤"][d.judgeNo - 1] || "";
     $("jTitle").textContent = `JUDGE${mark} ${d.judgeName}`;
@@ -1248,7 +1259,7 @@ async function judgeSubmit(card) {
   const req = "r" + Date.now() + Math.random().toString(36).slice(2, 7);
   for (let t = 0; t < 3; t++) {
     try {
-      await gasGet({ api: "score", j: JG.j, k: JG.k, entry, score: v, req }, 30000);
+      await gasGet({ api: "score", j: JG.j, entry, score: v, req }, 30000);
       const c = JG.data.contestants.find((x) => String(x.entryNo) === String(entry)); if (c) c.myScore = Number(v);
       renderJudge();
       const nc = $("jList").querySelector(`.jcard[data-e="${CSS.escape(entry)}"] .m`); if (nc) { nc.style.color = "#7CFC9A"; nc.textContent = "送信しました"; }

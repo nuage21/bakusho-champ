@@ -47,7 +47,7 @@
 * スプシ「爆唱王」（ID `1eRRd4jaSXcjNIStcaVjoCaFz_bi-RwGGcT0l-AiFtWE`、「爆唱王」フォルダの中）
   * 出場者：A歌唱順 B エントリー番号 C エントリー名 D アーティスト名 E 曲名 F 動画フォルダ G〜K 点数①〜⑤ L 合計（式）
   * 審査員：A番号 B表示名 C採点用URL（式）。合言葉は 2026/12/23 にやめた（番号を変えれば他の審査員の画面も開ける。前のアプリと同じ）
-  * 設定：演出の秒数（CUE_）、VIDEO_FOLDER_ID（動画を探す回のフォルダ。今は「第8回2612」）、MAX_SCORE
+  * 設定：演出の秒数（CUE_）、VIDEO_FOLDER_ID（動画を探す回のフォルダ。次回の開催を保存すると切り替わる。今は「第9回2703」）、MAX_SCORE
   * 採点ログ：送るたびに1行
 * GAS「爆唱王」（`gas/bakusho-champ/`）：`?api=state|judge|score|videos|chunk`
 * 紹介画面の背景 `intro-bg.jpg` は、Keynote の画面録画（カラオケ演出.mp4 の10秒目）から文字を消して作った（2360×1328）。文字の位置は `INTRO_RECTS`

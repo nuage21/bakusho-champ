@@ -120,6 +120,14 @@
   .ordrow input { flex: 1 1 0; width: 0; min-width: 32px; max-width: 120px; padding: 10px 8px; font-size: 18px; border: 2px solid #555; border-radius: 8px; background: #000; color: var(--gold); text-align: right; }
   .ordrow button { flex: none; white-space: nowrap; padding: 10px 12px; font-size: 15px; border: 0; border-radius: 8px; background: linear-gradient(135deg, #DBB205, #B8860B); color: #000; font-weight: bold; }
   .ordrow button.gray { background: #444; color: #ddd; }
+  /* 次回の開催 */
+  .ev { text-align: center; margin: 22px 0; }
+  .evline { white-space: nowrap; color: var(--gold); font-weight: 900; font-size: 30px; line-height: 1.35; }
+  .evline.sm { font-size: 24px; } .ev .muted { margin: 6px 0 0; }
+  #homeEvent .ev { margin: 0 0 12px; } #homeEvent .btn { padding: 14px; font-size: 17px; }
+  .evin { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 12px; white-space: nowrap; font-weight: bold; }
+  .evin input { flex: none; width: 58px; padding: 10px 4px; font-size: 20px; text-align: center; } .evin input.y { width: 78px; }
+  .evin input::placeholder { color: #777; font-size: 15px; }
   /* トップページの一覧（開く・URLをコピー） */
   .item.pg { cursor: default; }
   .item.pg > div:first-child { min-width: 0; overflow-wrap: anywhere; }
@@ -138,6 +146,9 @@
   <h3>爆唱王</h3>
   <button class="btn big" onclick="go('stage')">大画面で開く（全画面）</button>
   <button class="btn sub big" onclick="go('remote')">司会（スマホ）で開く</button>
+
+  <h3 style="margin-top:30px">次回の開催</h3>
+  <div class="jcard" id="homeEvent"><p class="muted">読み込み中…</p></div>
 
   <h3 style="margin-top:30px">エントリー</h3>
   <div class="list"><div class="item pg"><div class="n">エントリーページ</div><div class="acts" id="homeEntry"></div></div></div>
@@ -214,7 +225,8 @@
 <!-- エントリー：?role=entry -->
 <div id="entry" class="mobile-container remote hide">
   <h2><span>爆唱王 エントリー</span></h2>
-  <div id="entForm" class="jcard fm">
+  <div id="entEvent" class="ev"><p class="muted">読み込み中…</p></div>
+  <div id="entForm" class="jcard fm hide">
     <label>お名前（本名）</label><input type="text" id="entReal" maxlength="30" autocomplete="name">
     <label>エントリー名</label><input type="text" id="entName" maxlength="30">
     <div class="note"><span class="nb">大画面に出る名前です。</span><span class="nb">あとから直せます。</span></div>
@@ -1084,7 +1096,7 @@ function renderAll() {
 }
 // 1行に収まらない文字は、改行せずに小さくする
 function fitLines(root) {
-  (root || document).querySelectorAll(".btn, .vctl button, .item .n, .item .s, .jcard .hd b, #selName, #selSong, #selAlt div, .say").forEach((el) => {
+  (root || document).querySelectorAll(".btn, .evline, .vctl button, .item .n, .item .s, .jcard .hd b, #selName, #selSong, #selAlt div, .say").forEach((el) => {
     if (!el.offsetParent) return;
     el.style.fontSize = ""; el.style.whiteSpace = "";
     if (el.scrollWidth <= el.clientWidth) return;
@@ -1311,6 +1323,7 @@ function homeInit() {
   $("home").classList.remove("hide");
   $("homeEntry").innerHTML = actsHtml(`${baseUrl()}?role=entry${keepQuery()}`);
   homeLoad();
+  homeEventLoad();
 }
 async function homeLoad() {
   try {
@@ -1328,11 +1341,56 @@ async function homeLoad() {
   }
 }
 
+// ================= 次回の開催 =================
+// トップページで決めると、エントリーページに出る。決まっていない間はエントリーできない（2026/12/24 Ryotaさん）
+const EV = { d: null, edit: false };
+function eventHtml(e) {
+  if (!e) return `<div class="evline sm">次回の開催は未定です</div>`;
+  const day = e.d ? `${e.d}日（${"日月火水木金土"[new Date(e.y, e.m - 1, e.d).getDay()]}）` : "";
+  return `<div class="evline">第${e.no}回</div><div class="evline sm">${e.y}年${e.m}月${day}</div>${e.d ? "" : `<p class="muted">日にちは未定です</p>`}`;
+}
+async function homeEventLoad() {
+  try { EV.d = await gasGet({ api: "event" }, 60000); renderHomeEvent(); }
+  catch (e) { $("homeEvent").innerHTML = `<p class="muted">読み込めませんでした</p><button class="btn sub" onclick="homeEventLoad()">もう一度</button>`; }
+}
+function renderHomeEvent() {
+  const e = EV.d.event;
+  if (!EV.edit) $("homeEvent").innerHTML = `<div class="ev">${eventHtml(e)}</div><button class="btn sub" style="margin:0" onclick="EV.edit=true;renderHomeEvent()">${e ? "変える" : "次回を決める"}</button>`;
+  else {
+    const v = e || {}, box = (id, x, ph, c) => `<input type="text" inputmode="numeric" id="${id}" value="${x || ""}" placeholder="${ph}" maxlength="4" class="${c || ""}">`;
+    $("homeEvent").innerHTML = `<div class="evin">第${box("evNo", v.no, "")}回</div>
+      <div class="evin">${box("evY", v.y, "", "y")}年${box("evM", v.m, "")}月${box("evD", v.d, "未定")}日</div>
+      <button class="btn" onclick="saveEvent()">保存</button>
+      ${e ? `<button class="btn sub" onclick="clearEvent()">開催未定に戻す</button>` : ""}
+      <button class="btn sub" style="margin:0" onclick="EV.edit=false;renderHomeEvent()">やめる</button>`;
+  }
+  fitLines($("homeEvent"));
+}
+async function sendEvent(q) {
+  $("homeEvent").querySelectorAll("button, input").forEach((b) => { b.disabled = true; });
+  try { EV.d = await gasGet({ api: "setEvent", ...q }, 30000); EV.edit = false; renderHomeEvent(); uiToast("保存しました"); }
+  catch (e) { $("homeEvent").querySelectorAll("button, input").forEach((b) => { b.disabled = false; }); uiAlert(e.gas ? e.message : "保存できませんでした。もう一度押してください。"); }
+}
+function saveEvent() {
+  const n = (id) => $(id).value.normalize("NFKC").trim();
+  return sendEvent({ no: n("evNo"), y: n("evY"), m: n("evM"), d: n("evD") });
+}
+async function clearEvent() { if (await uiConfirm("開催未定に戻しますか？\nエントリーできなくなります。")) sendEvent({ clear: 1 }); }
+
 // ================= エントリー・マイページ =================
 function myUrl(no, key) { return `${baseUrl()}?role=my&e=${no}&k=${key}${keepQuery()}`; }
 function entryInit() {
   document.body.classList.add("remote-mode");
   $("entry").classList.remove("hide");
+  entryLoad();
+}
+async function entryLoad() {
+  try {
+    const d = await gasGet({ api: "event" }, 60000);
+    $("entEvent").innerHTML = eventHtml(d.event) + (d.event && !d.open ? `<p class="muted">いまはエントリーを受け付けていません</p>` : "");
+    $("entForm").classList.toggle("hide", !d.event || !d.open);
+    fitLines($("entry"));
+  } catch (e) { $("entEvent").innerHTML = `<p class="muted">読み込めませんでした</p><button class="btn sub" onclick="entryLoad()">もう一度</button>`; }
 }
 async function entrySubmit() {
   const real = $("entReal").value.trim(), name = $("entName").value.trim(), m = $("entMsg");

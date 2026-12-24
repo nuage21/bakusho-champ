@@ -1428,7 +1428,13 @@ function doMode(mode) {
   if (mode === "vnext" || mode === "vback") { vidTap(mode); return; }
   const c = RM.sel !== null ? findC(RM.sel) : null; if (!c) return;
   if (mode === "rest") { if (stageOpen() && send({ t: "flame", order: c.order })) { RM.stage.screen = "standby"; RM.stage.order = c.order; const n = nextOf(c); pick(n ? n.order : c.order); } return; }
-  if (mode === "next") { const n = nextOf(c); if (n && stageOpen()) { if (isEx(c)) markShown(c); pick(n.order); doMode("show"); } return; }
+  if (mode === "next") {
+    const n = nextOf(c); if (!n || !stageOpen()) return;
+    if (isEx(c)) markShown(c);
+    // 次が出場者なら、炎だけの背景で止める。音楽は「▶ 登場」を押したときだけ（2026/12/24 Ryotaさん「次へを押したら即音が鳴りました」）
+    if (!videoOnly(n)) { if (RM.stage.screen !== "standby" && send({ t: "flame", order: c.order })) { RM.stage.screen = "standby"; RM.stage.order = c.order; } pick(n.order); return; }
+    pick(n.order); doMode("show"); return;
+  }
   if (mode === "show") RM.vplayed = null;
   if (videoOnly(c)) {
     if (mode !== "show") return;

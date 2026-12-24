@@ -19,6 +19,8 @@
   body.stage-mode { background: #000; }
   #stage-panel { display: none; }
   #stage-panel.on { display: block; }
+  /* 演出は16:9、iPad は縦に長いので黒が余る。下端に付けて炎を画面の底まで届かせ、余りは上の黒に寄せる（2026/12/24 Ryotaさん） */
+  body.stage-mode .stage-container { position: fixed; top: auto; bottom: 0; transform-origin: center bottom; }
   body.stage-mode, body.stage-mode * { cursor: none; }
   body.stage-mode .dlg-back, body.stage-mode .dlg-back * { cursor: auto; }
 
@@ -405,13 +407,15 @@ function showStandby(cut) {
 // スタンバイ画像（開始前に出しておく）。画像がまだなら炎の背景
 function showTitle(order) {
   showStandby();
-  if (ST.title) { $("screen-title").style.backgroundImage = `url(${ST.title})`; $("screen-title").style.display = "block"; ST.screen = "title"; }
+  if (ST.title) { $("screen-title").style.backgroundImage = `url(${ST.title})`; $("screen-title").style.display = "block"; ST.screen = "title"; resizeStage(); }
   ST.order = order;
 }
 function resizeStage() {
   const stage = $("stage-panel");
   const scale = ST.box ? (ST.box.clientWidth || 320) / 1920 : Math.min(innerWidth / 1920, innerHeight / 1080);
-  stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+  // スタンバイ画像は背景が真っ黒なので、下端に寄せず真ん中に出す
+  const y = ST.box ? "-50%" : $("screen-title").style.display === "block" ? (1080 * scale - innerHeight) / 2 + "px" : "0";
+  stage.style.transform = `translate(-50%, ${y}) scale(${scale})`;
 }
 function requestFs() {
   try {

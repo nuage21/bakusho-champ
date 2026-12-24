@@ -2,11 +2,13 @@
 const Confetti = (() => {
   const W = 1920, H = 1480, K = 0.75; // 大画面の座標（1080 より上の 400 は iPad の上の余り）。K：描く細かさ
   const COLORS = ["#ffd54a", "#f5b301", "#fff3c4", "#e53935", "#ff7043", "#ffffff", "#42a5f5", "#66bb6a", "#ec407a"];
+  const SHINE = ["#ffd54a", "#f5b301", "#fff3c4", "#ffe9a8", "#ffffff"]; // 花火の間は、金と白だけにする
   const MAX = 380;
   let cv = null, run = 0;
   const R = (a, b) => a + Math.random() * (b - a);
+  const pick = (a) => a[Math.random() * a.length | 0];
   function piece(x, y, vx, vy) {
-    return { x, y, vx, vy, w: R(20, 38), h: R(13, 23), c: COLORS[Math.random() * COLORS.length | 0], a: R(0, 6.3), va: R(-4, 4), f: R(0, 6.3), vf: R(5, 12), s: R(0, 6.3), fall: R(150, 270), round: Math.random() < 0.15 };
+    return { x, y, vx, vy, w: R(20, 38), h: R(13, 23), c: pick(ST.fin ? SHINE : COLORS), a: R(0, 6.3), va: R(-4, 4), f: R(0, 6.3), vf: R(5, 12), s: R(0, 6.3), fall: R(150, 270), round: Math.random() < 0.15 };
   }
   function start(box, wait) {
     const my = ++run;
@@ -29,8 +31,8 @@ const Confetti = (() => {
         shots++;
         for (let i = 0; i < 60; i++) { ps.push(piece(-20, H - 60, R(350, 1500), -R(900, 2300))); ps.push(piece(W + 20, H - 60, -R(350, 1500), -R(900, 2300))); }
       }
-      // 上から：はじめの12秒は多め、そのあとは名前が読めるくらいに減らして降り続ける
-      owed += dt * (t < 12 ? 52 : 24);
+      // 上から：次の画面へ移るまで、同じ量で降り続ける
+      owed += dt * (52);
       while (owed >= 1) { owed--; if (ps.length < MAX) ps.push(piece(R(-60, W + 60), -30, R(-40, 40), R(120, 260))); }
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
       for (let i = ps.length - 1; i >= 0; i--) {

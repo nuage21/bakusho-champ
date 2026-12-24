@@ -264,7 +264,8 @@
 <script src="sparkle.js"></script>
 <script src="audio.js?v=1224"></script>
 <script src="flame.js?v=1225d"></script>
-<script src="confetti.js?v=1225"></script>
+<script src="confetti.js?v=1225b"></script>
+<script src="fireworks.js?v=1225"></script>
 <script>
 "use strict";
 // 爆唱王 司会・大画面（2026/12/10〜）
@@ -399,7 +400,7 @@ function ghost() {
   if (!panel.classList.contains("on") || $("stgVideo").classList.contains("on")) return () => {};
   const g = panel.cloneNode(true);
   g.classList.add("ghost");
-  Flame.copyTo(g); Confetti.copyTo(g);
+  Flame.copyTo(g); Confetti.copyTo(g); Fireworks.copyTo(g);
   panel.parentElement.appendChild(g);
   let done = false;
   return () => {
@@ -435,9 +436,21 @@ function showEnding(order, ranking) {
     resizeStage();
     if (fade) fade();
   }
-  ST.screen = "ending"; ST.order = order;
-  playEnding();
+  ST.screen = "ending"; ST.order = order; ST.fin = false;
+  playEnding(); loadFinale();
   Confetti.start($("screen-ranking"), already ? 0 : 1300);
+}
+// 表彰のあと：画面はランキングと紙吹雪のまま、音楽をエンディングの曲へ替えて、花火を上げる（2026/12/25 Ryotaさん）
+async function showFinale() {
+  if (ST.screen !== "ending" || ST.fin) return;
+  ST.fin = true;
+  Fireworks.start($("screen-ranking"));
+  await loadFinale();
+  if (ST.screen !== "ending" || !ST.fin || !AU.fbuf || (AU.esrc && AU.esrc.finale)) return; // 曲を読めないときは、表彰式の音楽を続ける
+  if (AU.ac.state !== "running") tryResume();
+  endSrc(AU.esrc, true);
+  const b = AU.fbuf, s = AU.esrc = playBuf(b, b.skip); s.finale = true;
+  s.g.gain.value = b.vol; s.loop = true; s.loopStart = b.skip; s.loopEnd = b.end;
 }
 // 真っ黒：エキシビション → オープニング → 賞金発表 の間。炎の背景は賞金発表のあとから（2026/12/24 Ryotaさん「一瞬、炎背景が映るのが違和感」）
 function showBlack(order) {
@@ -472,8 +485,8 @@ function requestFs() {
 // ・Edge でこのサイトの「メディアの自動再生」を許可していれば、触らなくても鳴る
 // ・許可していなければ、大画面をどこか1回触れば鳴るようになる。鳴らせない状態はスマホに知らせる
 // 音を鳴らすのは演出スタートの1か所だけ（playBgm）
-const AU = { ac: null, buf: null, src: null, el: null, elOk: false, ibuf: null, isrc: null, iel: null, ebuf: null, esrc: null };
-// エンディングの音楽は ending.mp3。最後に約1秒の間が入っていて、止めるまで頭からくり返す
+const AU = { ac: null, buf: null, src: null, el: null, elOk: false, ibuf: null, isrc: null, iel: null, ebuf: null, esrc: null, fbuf: null, fid: "", fbusy: null };
+// 表彰式の音楽は ending.mp3。最後に約1秒の間が入っていて、止めるまで頭からくり返す
 function audioInit() {
   try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {} // iPhone・iPad の消音の設定でも鳴らす（Safari 16.4〜）
   try { AU.ac = new (window.AudioContext || window.webkitAudioContext)(); AU.ac.onstatechange = audioState; } catch (e) {}
@@ -529,7 +542,7 @@ function endSrc(s, fade) {
   if (!s) return;
   try {
     if (!fade) { s.stop(); return; }
-    const t = AU.ac.currentTime; s.g.gain.setValueAtTime(1, t); s.g.gain.linearRampToValueAtTime(0, t + DISSOLVE / 1000); s.stop(t + DISSOLVE / 1000 + 0.05);
+    const t = AU.ac.currentTime; s.g.gain.setValueAtTime(s.g.gain.value, t); s.g.gain.linearRampToValueAtTime(0, t + DISSOLVE / 1000); s.stop(t + DISSOLVE / 1000 + 0.05);
   } catch (e) {}
 }
 function playBgm() {
@@ -564,9 +577,26 @@ async function loadEnding() {
   if (AU.ebuf || !AU.ac) return;
   try { AU.ebuf = await decodeAudio(await (await fetch("ending.mp3?v=1225b")).arrayBuffer()); } catch (e) {}
 }
+// エンディングの曲は、ドライブの「エンディング」の動画から音だけ取り出す（権利のある曲なので、公開ページには置かない）
+function loadFinale() {
+  const it = ST.vids["#ending"];
+  if (!it || !AU.ac || (AU.fbuf && AU.fid === it.id)) return Promise.resolve();
+  if (AU.fbusy) return AU.fbusy;
+  return AU.fbusy = (async () => {
+    try {
+      const b = await videoSound(it);
+      let max = 0, last = 0;
+      for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > max) max = a; if (a > 0.004 && i > last) last = i; } }
+      b.skip = b.skip || 0; b.vol = Math.min(2, 0.9 / (max || 1)); b.end = Math.min(b.duration, last / b.sampleRate + 1); // 小さい録音は音量をそろえる。うしろの無音は1秒だけ残してくり返す
+      AU.fbuf = b; AU.fid = it.id;
+    } catch (e) {}
+    AU.fbusy = null;
+  })();
+}
 function playEnding() {
-  if (AU.esrc) return;
-  if (!(AU.ac && AU.ebuf && AU.ac.state === "running")) { tryResume(); loadEnding().then(() => { if (ST.screen === "ending" && AU.ebuf && AU.ac.state === "running") playEnding(); }); return; }
+  if (AU.esrc && !AU.esrc.finale) return;
+  endSrc(AU.esrc, true); AU.esrc = null;
+  if (!(AU.ac && AU.ebuf && AU.ac.state === "running")) { tryResume(); loadEnding().then(() => { if (ST.screen === "ending" && !ST.fin && AU.ebuf && AU.ac.state === "running") playEnding(); }); return; }
   const s = AU.esrc = playBuf(AU.ebuf);
   s.loop = true;
 }
@@ -593,7 +623,7 @@ function openStagePeer() {
   });
 }
 function status() {
-  return { t: "status", scenes: ST.scenes || [], title: !!ST.title, ready: ST.ready, blocked: ST.blocked, screen: ST.screen, order: ST.order,
+  return { t: "status", scenes: ST.scenes || [], title: !!ST.title, ready: ST.ready, blocked: ST.blocked, screen: ST.screen, fin: !!ST.fin, order: ST.order,
     vids: Object.keys(ST.vids), vtotal: ST.vtotal, vdone: ST.vdone, vmb: Math.round(ST.vmb), verr: ST.verr, vidOk: ST.vidOk, vblocked: ST.vblocked,
     vpaused: ST.vpaused, vt: ST.vswap ? 0 : Math.floor($("stgVideo").currentTime || 0), vd: ST.vswap ? 0 : Math.floor($("stgVideo").duration || 0) };
 }
@@ -610,6 +640,7 @@ function stageReceive(conn, m) {
   else if (m.t === "prepare" && m.c) { stopRun(); prepareStage(m.c); ST.screen = "judge"; }
   else if (m.t === "start" && m.c) { stopRun(); prepareStage(m.c, ST.screen === "judge" && String(ST.order) === String(m.c.order)); startPerformance(m.cues || {}, m.ranking || []); }
   else if (m.t === "title") { stopRun(); showTitle(m.order); ST.vnext = m.next || ""; if (ST.vids[ST.vnext]) prepareVideoAudio(ST.vnext); }
+  else if (m.t === "finale") { showFinale(); broadcast(); }
   else if (m.t === "ending") { stopRun(); showEnding(m.order, m.ranking || []); }
   else if (m.t === "flame") { stopRun(); if (m.black) showBlack(m.order); else { showStandby(); ST.order = m.order; } }
   broadcast();
@@ -793,6 +824,7 @@ async function loadVideosNow() {
   const items = Object.entries(list).sort((a, b) => /^EX /.test(b[0]) - /^EX /.test(a[0]) || a[0].localeCompare(b[0], "ja", { numeric: true }));
   const exN = items.filter((x) => /^EX /.test(x[0])).length;
   items.splice(exN, 0, ...["opening", "prize"].filter((k) => sc[k]).map((k) => ["#" + k, sc[k]]));
+  if (sc.ending) items.push(["#ending", sc.ending]);
   renameVids(items);
   const need = items.filter(([folder, f]) => !ST.vids[folder] || ST.vids[folder].id !== f.id);
   ST.vtotal = items.length; ST.vdone = items.length - need.length; ST.verr = ""; broadcast();
@@ -803,7 +835,7 @@ async function loadVideosNow() {
   files.forEach(x => { for (let i = 0; i < x.left; i++) tasks.push({ x, i }); });
   let next = 0;
   const finish = x => {
-    if (x.failed) { ST.verr = ((SCENES.find((s) => s.videoFolder === x.folder) || {}).name || x.folder) + " を取り込めませんでした"; broadcast(); return; }
+    if (x.failed) { ST.verr = (x.folder === "#ending" ? "エンディング" : (SCENES.find((s) => s.videoFolder === x.folder) || {}).name || x.folder) + " を取り込めませんでした"; broadcast(); return; }
     const blob = new Blob(x.parts, { type: x.f.mimeType || "video/mp4" });
     ST.vids[x.folder] = { id: x.f.id, blob, url: URL.createObjectURL(blob) };
     x.parts = null; ST.vdone++;
@@ -1257,7 +1289,7 @@ function renderStageState(msg) {
   else if (!RM.stage.ready) { d.className = "dot warn"; t.textContent = "音の準備中（大画面に「押して始める」が出ていたら押す）"; }
   else {
     d.className = "dot ok";
-    t.textContent = { standby: "接続中・炎の背景だけ", black: "接続中・真っ黒", title: "接続中・スタンバイ画像", intro: "接続中・紹介画面", video: "動画を再生中", judge: "接続中・審査画面", running: "演出中", ranking: "ランキング表示中", ending: "エンディング中" }[RM.stage.screen] || "接続中";
+    t.textContent = { standby: "接続中・炎の背景だけ", black: "接続中・真っ黒", title: "接続中・スタンバイ画像", intro: "接続中・紹介画面", video: "動画を再生中", judge: "接続中・審査画面", running: "演出中", ranking: "ランキング表示中", ending: RM.stage.fin ? "エンディング中" : "表彰式中" }[RM.stage.screen] || "接続中";
   }
   renderSel();
 }
@@ -1390,9 +1422,10 @@ function renderSel() {
   noteVideo(st);
   if (st && st.screen === "video") { renderVidCtl(st, same, btn, main, sub); return; }
   // 流れ（2026/12/10 Ryotaさん）：▶ 登場（名前と音楽）→ ▶ 動画スタート → 終わると紹介画面に戻る → 採点 → ▶ 採点画面へ → ▶ 演出スタート
+  if (st && st.screen === "ending" && !st.fin) { btn(main, "▶ エンディングへ", "finale"); return; }
   if (st && st.screen === "ending") { const a = armed("endstop"); btn(main, a ? "もう一度押す" : "⏹ エンディングを終える", "endstop"); main.classList.toggle("arm", a); return; }
   if (!same || st.screen === "standby") {
-    if (same && RM.shown.has(String(c.order)) && !nextOf(c)) { btn(main, "▶ エンディングへ", "ending"); btn(sub, "▶ もう一度、最初から", "show"); return; }
+    if (same && RM.shown.has(String(c.order)) && !nextOf(c)) { btn(main, "▶ 表彰式へ", "ending"); btn(sub, "▶ もう一度、最初から", "show"); return; }
     btn(main, hasIntro(c) ? "▶ 登場（名前と音楽）" : "▶ 採点画面に出す", "show", !st);
     return;
   }
@@ -1406,7 +1439,7 @@ function renderSel() {
     if (!played) btn(sub2, "♪ 登場の音楽をもう一度", "music");
     return;
   }
-  if (st.screen === "ranking" && !nextOf(c)) { btn(main, "▶ エンディングへ", "ending"); btn(sub, "炎の背景へ", "rest"); return; } // 最後の人（2026/12/25 Ryotaさん）
+  if (st.screen === "ranking" && !nextOf(c)) { btn(main, "▶ 表彰式へ", "ending"); btn(sub, "炎の背景へ", "rest"); return; } // 最後の人（2026/12/25 Ryotaさん）
   if (st.screen === "ranking") { btn(main, "▶ 炎の背景へ", "rest"); return; // 次の人の前に、炎だけの背景をはさむ（2026/12/24 Ryotaさん）
   }
   const why = startBlocker(c, missing.length);
@@ -1468,9 +1501,10 @@ function doMode(mode) {
   if (mode === "vnext" || mode === "vback") { vidTap(mode); return; }
   const c = RM.sel !== null ? findC(RM.sel) : null; if (!c) return;
   if (mode === "rest") { if (stageOpen() && send({ t: "flame", order: c.order })) { RM.stage.screen = "standby"; RM.stage.order = c.order; const n = nextOf(c); pick(n ? n.order : c.order); } return; }
-  if (mode === "ending") { if (stageOpen() && send({ t: "ending", order: c.order, ranking: (RM.data && RM.data.ranking) || [] })) { RM.stage.screen = "ending"; RM.stage.order = c.order; renderSel(); } return; }
+  if (mode === "ending") { if (stageOpen() && send({ t: "ending", order: c.order, ranking: (RM.data && RM.data.ranking) || [] })) { RM.stage.screen = "ending"; RM.stage.fin = false; RM.stage.order = c.order; renderSel(); } return; }
+  if (mode === "finale") { if (stageOpen() && RM.stage.screen === "ending" && send({ t: "finale" })) { RM.stage.fin = true; renderSel(); } return; }
   if (mode === "endstop") { // 音楽の途中でうっかり止めないよう、2回押す
-    if (!stageOpen() || RM.stage.screen !== "ending") return;
+    if (!stageOpen() || RM.stage.screen !== "ending" || (!armed(mode) && Date.now() - (RM.tapAt || 0) < 1000)) return; // 「エンディングへ」の連打で止めない
     if (!armed(mode)) { ARM.mode = mode; ARM.at = Date.now(); setTimeout(renderSel, 3050); renderSel(); return; }
     ARM.mode = ""; RM.tapAt = RM.vcutAt = Date.now();
     if (send({ t: "flame", order: RM.stage.order })) { RM.stage.screen = "standby"; renderSel(); }

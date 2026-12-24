@@ -224,6 +224,7 @@
   <h3>進行</h3>
   <p class="muted">選ぶだけでは、名前と音楽は出ません</p>
   <div class="list" id="list"><div class="item muted">読み込み中…</div></div>
+  <button class="btn sub" id="btnAward" style="margin-top:14px" onclick="awardAction()">🏆 表彰式へ</button>
   <button class="btn sub" style="margin-top:20px" onclick="clearShown()">「演出済み」の印をすべて消す</button>
   <h3 style="margin-top:30px">歌唱順が未定の人</h3>
   <p class="muted">0 を入れるとエキシビション</p>
@@ -1388,6 +1389,7 @@ function renderScene(c) {
   sub.classList.add("hide"); $("btnSub2").classList.add("hide"); main.classList.remove("arm"); sub.classList.remove("arm"); $("vidTime").classList.add("hide");
   noteVideo(st);
   if (st && st.screen === "video") { renderVidCtl(st, same, btn, main, sub); return; }
+  if (st && st.screen === "ending") { renderEnding(st, main); return; }
   const n = nextOf(c), title = c.scene === "standby";
   if (title ? same && st.screen === "title" : seenVideo(c)) {
     btn(main, goLabel(n), "next", !n);
@@ -1399,7 +1401,27 @@ function renderScene(c) {
   btn(main, ready ? goLabel(c) : lost ? "動画が見つかりません" : title ? "画像を取り込み中…" : st.verr && st.verr.startsWith(c.name) ? "取り込めませんでした" : "動画を取り込み中…", "show", !st || !ready);
   if (!ready) btn(sub, goLabel(n), "next", !n);
 }
+function renderEnding(st, main) {
+  if (!st.fin) { btn(main, "▶ エンディングへ", "finale"); return; }
+  const a = armed("endstop"); btn(main, a ? "もう一度押す" : "⏹ エンディングを終える", "endstop"); main.classList.toggle("arm", a);
+}
+// 一覧の下の「表彰式へ」：誰が残っていても、いつでも進める（2026/12/25 Ryotaさん「別でボタン用意しといた方がいいんかな」）。
+// 動画と演出の途中は押せない。うっかり防止で2回押し
+function renderAward() {
+  const st = stageOpen() ? RM.stage : null, a = armed("award"), b = $("btnAward");
+  const now = st && { video: "（動画の再生中）", running: "（演出中）", ending: "（表示中）" }[st.screen];
+  btn(b, a && !now ? "もう一度押すと表彰式へ" : "🏆 表彰式へ" + (now || ""), "award", !st || !!now); b.classList.toggle("arm", a && !now);
+}
+function awardAction() {
+  if (!stageOpen() || ["video", "running", "ending"].includes(RM.stage.screen)) return;
+  const l = singers().pop(), ranking = (RM.data && RM.data.ranking) || [];
+  if (!l || !ranking.length) { uiAlert("まだ採点結果がありません。"); return; }
+  if (!armed("award")) { ARM.mode = "award"; ARM.at = Date.now(); setTimeout(renderSel, 3050); renderSel(); return; }
+  ARM.mode = ""; RM.tapAt = RM.vcutAt = Date.now();
+  if (send({ t: "ending", order: l.order, ranking })) { RM.stage.screen = "ending"; RM.stage.fin = false; RM.stage.order = l.order; pick(l.order); }
+}
 function renderSel() {
+  renderAward();
   const c = RM.sel !== null ? findC(RM.sel) : null;
   $("selCard").classList.toggle("hide", !c);
   if (!c) return;
@@ -1422,8 +1444,7 @@ function renderSel() {
   noteVideo(st);
   if (st && st.screen === "video") { renderVidCtl(st, same, btn, main, sub); return; }
   // 流れ（2026/12/10 Ryotaさん）：▶ 登場（名前と音楽）→ ▶ 動画スタート → 終わると紹介画面に戻る → 採点 → ▶ 採点画面へ → ▶ 演出スタート
-  if (st && st.screen === "ending" && !st.fin) { btn(main, "▶ エンディングへ", "finale"); return; }
-  if (st && st.screen === "ending") { const a = armed("endstop"); btn(main, a ? "もう一度押す" : "⏹ エンディングを終える", "endstop"); main.classList.toggle("arm", a); return; }
+  if (st && st.screen === "ending") { renderEnding(st, main); return; }
   if (!same || st.screen === "standby") {
     if (same && RM.shown.has(String(c.order)) && !nextOf(c)) { btn(main, "▶ 表彰式へ", "ending"); btn(sub, "▶ もう一度、最初から", "show"); return; }
     btn(main, hasIntro(c) ? "▶ 登場（名前と音楽）" : "▶ 採点画面に出す", "show", !st);
@@ -1496,7 +1517,7 @@ function nextOf(c) {
   const begun = all.some((x) => !videoOnly(x) && RM.shown.has(String(x.order))); // もう誰かの演出が済んでいれば、スタンバイ画像は途中の休憩。残りの人へ進む
   if (videoOnly(c) && !(c.scene === "standby" && begun) && videoOnly(all[at + 1])) return all[at + 1]; // 確認で何度流しても、この順に進む
   const rest = all.filter((x) => !RM.shown.has(String(x.order)) && String(x.order) !== String(c.order));
-  return rest.find((x) => all.indexOf(x) > at) || rest.find((x) => !x.scene) || null;
+  return rest.find((x) => all.indexOf(x) > at) || rest.find((x) => !x.scene && !(begun && isEx(x))) || null; // 出場者が始まったあとは、飛ばしたエキシビションに戻さない
 }
 // キャンセルなどで飛ばした人がいても、歌唱順の最後の人まで終われば表彰式へ進める。最後の人がキャンセルのときは、その人の前の炎の背景から進める（2026/12/25 Ryotaさん）
 function singers() { return flow().filter((x) => !videoOnly(x)); }

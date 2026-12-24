@@ -264,7 +264,7 @@
 <script src="sparkle.js"></script>
 <script src="audio.js?v=1224"></script>
 <script src="flame.js?v=1225d"></script>
-<script src="confetti.js?v=1225b"></script>
+<script src="confetti.js?v=1225c"></script>
 <script src="fireworks.js?v=1225"></script>
 <script>
 "use strict";
@@ -1427,6 +1427,7 @@ function renderSel() {
   if (!same || st.screen === "standby") {
     if (same && RM.shown.has(String(c.order)) && !nextOf(c)) { btn(main, "▶ 表彰式へ", "ending"); btn(sub, "▶ もう一度、最初から", "show"); return; }
     btn(main, hasIntro(c) ? "▶ 登場（名前と音楽）" : "▶ 採点画面に出す", "show", !st);
+    if (st && st.screen === "standby" && canSkip(c)) { const a = armed("skip"); btn(sub, a ? "もう一度押すと表彰式へ" : `表彰式へ（${leftNames()}とばす）`, "skip"); sub.classList.toggle("arm", a); }
     return;
   }
   if (st.screen === "intro") {
@@ -1439,7 +1440,7 @@ function renderSel() {
     if (!played) btn(sub2, "♪ 登場の音楽をもう一度", "music");
     return;
   }
-  if (st.screen === "ranking" && !nextOf(c)) { btn(main, "▶ 表彰式へ", "ending"); btn(sub, "炎の背景へ", "rest"); return; } // 最後の人（2026/12/25 Ryotaさん）
+  if (st.screen === "ranking" && (!nextOf(c) || lastDone())) { btn(main, "▶ 表彰式へ", "ending"); btn(sub, "炎の背景へ" + (leftNames() ? `（${leftNames()}まだ）` : ""), "rest"); return; } // 最後の人（2026/12/25 Ryotaさん）
   if (st.screen === "ranking") { btn(main, "▶ 炎の背景へ", "rest"); return; // 次の人の前に、炎だけの背景をはさむ（2026/12/24 Ryotaさん）
   }
   const why = startBlocker(c, missing.length);
@@ -1497,10 +1498,20 @@ function nextOf(c) {
   const rest = all.filter((x) => !RM.shown.has(String(x.order)) && String(x.order) !== String(c.order));
   return rest.find((x) => all.indexOf(x) > at) || rest.find((x) => !x.scene) || null;
 }
+// キャンセルなどで飛ばした人がいても、歌唱順の最後の人まで終われば表彰式へ進める。最後の人がキャンセルのときは、その人の前の炎の背景から進める（2026/12/25 Ryotaさん）
+function singers() { return flow().filter((x) => !videoOnly(x)); }
+function lastDone() { const l = singers().pop(); return !!l && RM.shown.has(String(l.order)); }
+function leftNames() { const l = singers().filter((x) => !RM.shown.has(String(x.order))); return !l.length ? "" : l.length === 1 ? `${l[0].order}番は` : `あと${l.length}人は`; }
+function canSkip(c) { const all = singers(), l = all[all.length - 1]; return !!l && !!leftNames() && all.some((x) => RM.shown.has(String(x.order))) && (lastDone() || String(l.order) === String(c.order)); }
 function doMode(mode) {
   if (mode === "vnext" || mode === "vback") { vidTap(mode); return; }
   const c = RM.sel !== null ? findC(RM.sel) : null; if (!c) return;
   if (mode === "rest") { if (stageOpen() && send({ t: "flame", order: c.order })) { RM.stage.screen = "standby"; RM.stage.order = c.order; const n = nextOf(c); pick(n ? n.order : c.order); } return; }
+  if (mode === "skip") { // 本当の出番の前にうっかり飛ばさないよう、2回押す
+    if (!stageOpen() || RM.stage.screen !== "standby") return;
+    if (!armed(mode)) { ARM.mode = mode; ARM.at = Date.now(); setTimeout(renderSel, 3050); renderSel(); return; }
+    ARM.mode = ""; RM.tapAt = RM.vcutAt = Date.now(); mode = "ending";
+  }
   if (mode === "ending") { if (stageOpen() && send({ t: "ending", order: c.order, ranking: (RM.data && RM.data.ranking) || [] })) { RM.stage.screen = "ending"; RM.stage.fin = false; RM.stage.order = c.order; renderSel(); } return; }
   if (mode === "finale") { if (stageOpen() && RM.stage.screen === "ending" && send({ t: "finale" })) { RM.stage.fin = true; renderSel(); } return; }
   if (mode === "endstop") { // 音楽の途中でうっかり止めないよう、2回押す

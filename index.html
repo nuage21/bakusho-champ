@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>爆唱王</title>
 <!-- 演出の見た目・炎・BGM は GAS 版（gas/爆唱王）から make-assets.js でそのまま写したもの。手で直さない -->
-<link rel="stylesheet" href="stage.css?v=1224">
+<link rel="stylesheet" href="stage.css?v=1224b">
 <link rel="stylesheet" href="sparkle.css">
 <style>
   html, body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -71,7 +71,15 @@
   .dlg .ok { background: #2563eb; color: #fff; } .dlg .cc { background: #e5e7eb; color: #374151; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: rgba(31,41,55,.92); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 1001; }
   /* ---- 紹介画面（Keynote と同じ絵。文字だけアプリが重ねる）と本人の動画（2026/12/10〜） ---- */
-  #screen-intro { position: absolute; inset: 0; background: #000 url(intro-bg.jpg) center / cover no-repeat; display: none; z-index: 15; }
+  /* 枠と文字だけを上げる（--up）。炎は下端のまま。iPad は画面が縦に長く、演出を下端に付けると枠が低く見えるため（2026/12/24 Ryotaさん「JUDGEも低いかも」） */
+  body.stage-mode .stage-container { overflow: visible; }
+  /* 演出の上の余り：炎の絵を上下逆にしてつなぎ、黒へ消していく（境目の線を見せない） */
+  body.stage-mode .fire-bg { position: absolute; left: 0; bottom: 100%; width: 100%; height: 400px; background: url(flame-bg.jpg) center top / 1920px 1080px no-repeat; transform: scaleY(-1); -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent); }
+  body.stage-mode #screen-title::before { content: ""; position: absolute; left: 0; bottom: 100%; width: 100%; height: 400px; background: #000; }
+  #screen-judge { background: url(judge-frame.webp) center / cover no-repeat; transform: translateY(calc(var(--up, 0) * -1px)); }
+  #intro-frame { position: absolute; inset: 0; background: url(name-frame.webp) center / cover no-repeat; }
+  #intro-frame, #screen-intro .intro-box { transform: translateY(calc(var(--up, 0) * -1px)); }
+  #screen-intro { position: absolute; inset: 0; background: #000 url(flame-bg.jpg) center / cover no-repeat; display: none; z-index: 15; }
   /* 待っている間：枠のない炎だけ */
   #screen-title { position: absolute; inset: 0; background: #000 center / cover no-repeat; display: none; z-index: 16; }
   #screen-flame { position: absolute; inset: 0; background: #000 url(flame-bg.jpg) center / cover no-repeat; display: none; z-index: 14; }
@@ -177,6 +185,7 @@
   <div id="screen-flame"></div>
   <div id="screen-title"></div>
   <div id="screen-intro">
+    <div id="intro-frame"></div>
     <div class="intro-box" id="intro-name"></div>
     <div class="intro-box" id="intro-artist"></div>
     <div class="intro-box" id="intro-song"></div>
@@ -345,7 +354,7 @@ const ST = { peer: null, conns: new Set(), ready: false, blocked: false, screen:
   demo: false, box: null, vpaused: false, vsec: -1,
   vids: {}, vtotal: -1, vdone: 0, vmb: 0, verr: "", vidOk: false, vblocked: false }; // vids：動画フォルダ名 → 取り込んだ動画（iPad の中）
 
-// 大画面は開いたら真っ黒で待つだけ。準備の画面もボタンもない（2026/12/10 Ryotaさん「このあいだの画面すら不要」）
+// 大画面は開いたら、スタンバイ画像を出して待つ（取り込むまでの数秒は真っ黒。2026/12/24 Ryotaさん「炎よりスタンバイ画像の方がわかりやすい」）。準備の画面もボタンもない
 function stageInit() {
   document.body.classList.add("stage-mode");
   // 画面をどこか触ったら（クリック・タップ・キー）：音を出せる状態にし、全画面にする。見た目は何も変わらない
@@ -353,7 +362,7 @@ function stageInit() {
   ["pointerdown", "pointerup", "touchend", "click", "keydown"].forEach((ev) => document.addEventListener(ev, onUserTouch, true));
   resizeStage(); addEventListener("resize", resizeStage);
   keepAwake();
-  showStandby();
+  showBlack(null);
   audioInit();
   openStagePeer();
   loadVideos();
@@ -424,6 +433,8 @@ function resizeStage() {
   // スタンバイ画像は背景が真っ黒なので、下端に寄せず真ん中に出す
   const y = ST.box ? "-50%" : $("screen-title").style.display === "block" ? (1080 * scale - innerHeight) / 2 + "px" : "0";
   stage.style.transform = `translate(-50%, ${y}) scale(${scale})`;
+  // 登場・歌唱後・JUDGE の枠と文字を上げる量。80 で下の空きが RANKING とほぼ同じになる。横長の画面では上に余りがないので 0
+  stage.style.setProperty("--up", ST.box ? 0 : Math.round(Math.max(0, Math.min(80, (innerHeight / scale - 1080) / 2))));
 }
 function requestFs() {
   try {
@@ -675,7 +686,7 @@ function showIntro(c, silent, cut, after) {
   $("intro-name").innerHTML = introHtml(INTRO_RECTS.name, 60, tx[0]);
   $("intro-artist").innerHTML = introHtml(INTRO_RECTS.artist, 120, tx[1]);
   $("intro-song").innerHTML = introHtml(INTRO_RECTS.song, 125, tx[2]);
-  $("screen-intro").style.backgroundImage = tx[0] ? "" : "url(flame-bg.jpg)"; // 1段目が空なら、枠も出さない
+  $("intro-frame").style.display = tx[0] ? "" : "none"; // 1段目が空なら、枠も出さない
   if (!silent) playIntroMusic();
   if (c.videoFolder) prepareVideoAudio(c.videoFolder);
   $("screen-intro").style.display = "block";
@@ -732,7 +743,15 @@ async function loadVideosNow() {
     catch (e) { ST.verr = "動画の一覧を読めません（やり直し中）"; broadcast(); await sleep(5000); }
   }
   ST.scenes = Object.keys(sc);
-  if (sc.standby && !ST.title) chunkBytes(sc.standby.id, 0).then((u) => { if (!u) return; ST.title = URL.createObjectURL(new Blob([u], { type: u.mime })); new Image().src = ST.title; broadcast(); });
+  // 開いてから司会がまだ何も出していなければ、スタンバイ画像を出す。画像がないときは炎の背景
+  const first = () => {
+    if (ST.screen !== "black" || ST.order !== null) return;
+    if (!ST.title) { showStandby(); return; }
+    showTitle("s:standby");
+    ST.vnext = Object.keys(list).find((k) => /^EX /.test(k)) || ""; if (ST.vids[ST.vnext]) prepareVideoAudio(ST.vnext);
+  };
+  if (sc.standby && !ST.title) chunkBytes(sc.standby.id, 0).then((u) => { if (u) { ST.title = URL.createObjectURL(new Blob([u], { type: u.mime })); new Image().src = ST.title; } first(); broadcast(); });
+  else first();
   // 使う順（エキシビション → オープニング → 賞金発表 → 1番から）に取り込む
   const items = Object.entries(list).sort((a, b) => /^EX /.test(b[0]) - /^EX /.test(a[0]) || a[0].localeCompare(b[0], "ja", { numeric: true }));
   const exN = items.filter((x) => /^EX /.test(x[0])).length;
@@ -1390,7 +1409,8 @@ function vidTap(mode) {
   }
   markShown(c);
   const n = nextOf(c);
-  if (!n || (n.scene && !(st.vids || []).includes(n.videoFolder))) { rest(c.scene !== "prize"); pick(n ? n.order : c.order); return; }
+  // 出場者の前（賞金発表のあと）は、炎だけの背景をはさむ（2026/12/24 Ryotaさん）。映像が続く間は黒
+  if (!videoOnly(n) || (n.scene && !(st.vids || []).includes(n.videoFolder))) { rest(!!n && videoOnly(n)); pick(n ? n.order : c.order); return; }
   pick(n.order); doMode("show");
 }
 function hasIntro(c) { return !!(c && (c.artist || c.song || c.videoFolder || c.before)); }

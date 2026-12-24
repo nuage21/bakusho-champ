@@ -141,7 +141,7 @@
 
   <h3 style="margin-top:30px">エントリー</h3>
   <div class="list"><div class="item pg"><div class="n">エントリーページ</div><div class="acts" id="homeEntry"></div></div></div>
-  <div id="homeHost" class="hide">
+  <div id="homeHost">
     <h3 style="margin-top:30px">出場者のページ</h3>
     <div class="list" id="homeMembers"><div class="item pg muted">読み込み中…</div></div>
     <h3 style="margin-top:30px">審査員のページ</h3>
@@ -981,7 +981,6 @@ const RM = { peer: null, conn: null, stage: null, lastPong: 0, data: null, dataA
 
 function remoteInit() {
   // 主催者の鍵（&h=）。一度開けばこのスマホに覚えておく。歌唱順を決めるのに使う
-  loadHostKey();
   document.body.classList.add("remote-mode");
   $("remote").classList.remove("hide");
   try { JSON.parse(localStorage.getItem(ID_PREFIX + "shown") || "[]").forEach((o) => RM.shown.add(String(o))); } catch (e) {}
@@ -1110,7 +1109,7 @@ function renderSel() {
   const say = $("selSay");
   if (missing.length === 0) { const r = rankOf(c.order); say.className = "say ok"; say.textContent = `5人そろいました。合計 ${c.total}点` + (r ? `・今 ${r.rank}位${r.ties > 1 ? `（同点 ${r.ties}人）` : ""}` : ""); }
   else { say.className = "say wait"; say.innerHTML = nb(`あと${missing.length}人：`) + missing.map((n, i) => nb(n + (i < missing.length - 1 ? "・" : ""))).join(""); }
-  setHtml("selOrder", RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="selOrdIn" value="${esc(c.order)}"><button onclick="setOrderUI(${esc(c.entryNo)}, $('selOrdIn').value)">変える</button><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">未定に戻す</button></div>` : "");
+  setHtml("selOrder", `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="selOrdIn" value="${esc(c.order)}"><button onclick="setOrderUI(${esc(c.entryNo)}, $('selOrdIn').value)">変える</button><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">未定に戻す</button></div>`);
   $("selSong").innerHTML = (c.artist || c.song ? songHtml(c.artist, c.song) : "") + (c.videoFolder ? nb("（動画あり）") : "");
   setHtml("selAlt", [["登場時", c.before], ["歌唱後", c.after]].filter((x) => x[1]).map((x) => `<div>${nb(x[0] + "：")}${x[1].map((t, i) => nb((t || "（なし）") + (i < 2 ? " /" : ""))).join(" ")}</div>`).join(""));
   const st = stageOpen() ? RM.stage : null;
@@ -1285,7 +1284,7 @@ function renderPending() {
     const song = [p.artist, p.song].filter(Boolean).join(" / ");
     return `<div class="jcard"><div class="hd"><b>未定　${esc(p.name)}</b></div>
       <div class="muted">${song ? songHtml(p.artist, p.song) : nb("曲はまだ")}${nb(p.videoFolder ? "（動画あり）" : "（動画まだ）")}</div>
-      ${RM.h ? `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="pend${esc(p.entryNo)}" value="${next}"><button onclick="setOrderUI(${esc(p.entryNo)}, $('pend${esc(p.entryNo)}').value)">決める</button></div>` : `<div class="muted">歌唱順を決めるには、主催者用のURLで開いてください</div>`}</div>`;
+      <div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="pend${esc(p.entryNo)}" value="${next}"><button onclick="setOrderUI(${esc(p.entryNo)}, $('pend${esc(p.entryNo)}').value)">決める</button></div></div>`;
   }).join(""));
 }
 async function setOrderUI(entryNo, order) {
@@ -1294,7 +1293,7 @@ async function setOrderUI(entryNo, order) {
   const taken = order !== "" && contestants().find((c) => String(c.order) === order && String(c.entryNo) !== String(entryNo));
   if (taken && !(await uiConfirm(`${order}番は ${taken.name} さんです。${order}番から後ろを1つずつずらしますか？`))) return;
   try {
-    await gasGet({ api: "setOrder", h: RM.h, entry: entryNo, order }, 30000);
+    await gasGet({ api: "setOrder", entry: entryNo, order }, 30000);
     while (fetching) await sleep(200); // 3秒ごとの読み込みの途中だと古い内容が出るので、終わるのを待ってから読み直す
     await refreshData();
   }
@@ -1303,31 +1302,24 @@ async function setOrderUI(entryNo, order) {
 
 // ================= トップページ =================
 // 主催者は、ここから全員のページへ行ける（URLを忘れた人には「URLをコピー」で送り直す）。2026/12/23 Ryotaさん
-// 出場者と審査員の一覧は、主催者用のURL（&h=）を一度開いた端末にだけ出す
+// このページはRyotaさんしか開かないので、端末で出し分けない（2026/12/24 本人）
 const HOME = { judgeNames: null };
-function loadHostKey() {
-  if (params.get("h")) localStorage.setItem(ID_PREFIX + "host", params.get("h"));
-  RM.h = localStorage.getItem(ID_PREFIX + "host") || "";
-}
 function actsHtml(url) { return `<a href="${esc(url)}">開く</a><button data-u="${esc(url)}" onclick="copyUrl(this.dataset.u)">URLをコピー</button>`; }
 function copyUrl(u) { navigator.clipboard.writeText(u).then(() => uiToast("コピーしました"), () => uiAlert("コピーできませんでした。もう一度押してください。")); }
 function homeInit() {
   document.body.classList.add("remote-mode");
   $("home").classList.remove("hide");
-  loadHostKey();
   $("homeEntry").innerHTML = actsHtml(`${baseUrl()}?role=entry${keepQuery()}`);
-  if (!RM.h) return;
-  $("homeHost").classList.remove("hide");
   homeLoad();
 }
 async function homeLoad() {
   try {
-    const d = await gasGet({ api: "members", h: RM.h }, 60000);
+    const d = await gasGet({ api: "members" }, 60000);
     HOME.judgeNames = d.judgeNames;
     $("homeMembers").innerHTML = d.members.map((m) => {
       const song = [m.artist, m.song].filter(Boolean).join(" / ");
       const no = (t) => `<span class="no nb">${t}</span>`;
-      return `<div class="item pg"><div><div class="n">${m.order ? esc(m.order) + ". " : ""}${esc(m.name)}</div>${m.real ? `<div class="s">${esc(m.real)}</div>` : ""}${song ? [m.artist, m.song].filter(Boolean).map((t, i) => `<div class="s">${i ? "" : "♪ "}${esc(t)}</div>`).join("") : `<div class="s">${no("曲まだ")}</div>`}<div class="s">${m.hasVideo ? "動画あり" : no("動画まだ")}${m.order ? "" : " " + no("歌唱順 未定")}</div></div><div class="acts">${actsHtml(myUrl(m.entryNo, m.key))}</div></div>`;
+      return `<div class="item pg"><div><div class="n">${m.order ? esc(m.order) + ". " : ""}${esc(m.name)}</div>${song ? [m.artist, m.song].filter(Boolean).map((t, i) => `<div class="s">${i ? "" : "♪ "}${esc(t)}</div>`).join("") : `<div class="s">${no("曲まだ")}</div>`}<div class="s">${m.hasVideo ? "動画あり" : no("動画まだ")}${m.order ? "" : " " + no("歌唱順 未定")}</div></div><div class="acts">${actsHtml(myUrl(m.entryNo, m.key))}</div></div>`;
     }).join("") || `<div class="item pg muted">まだいません</div>`;
     $("homeJudges").innerHTML = [1, 2, 3, 4, 5].map((i) => `<div class="item pg"><div class="n">${esc(d.judgeNames[i - 1] || "審査員" + i)}</div><div class="acts">${actsHtml(judgeUrl(i))}</div></div>`).join("");
     fitLines($("home"));

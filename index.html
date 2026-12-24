@@ -263,7 +263,7 @@
 <script src="lib/peerjs.min.js"></script>
 <script src="sparkle.js"></script>
 <script src="audio.js?v=1224"></script>
-<script src="flame.js?v=1225"></script>
+<script src="flame.js?v=1225b"></script>
 <script>
 "use strict";
 // 爆唱王 司会・大画面（2026/12/10〜）
@@ -1105,7 +1105,7 @@ function renderRankingRows(ranks, fireAtArg) {
       wrapper.appendChild(rowDiv);
     }
     fitRankNames();
-    // 背景と同じ炎を枠の中で燃え上がらせる（flame.js。使えない端末では startSparkles の光の粒）
+    // 背景と同じ質感の炎で、枠ごと燃え上がらせる（flame.js。使えない端末では startSparkles の光の粒）
     FlameBurst.prep(); FlameBurst.start(wrapper, RANK_NAME_RECTS.concat(RANK_SCORE_RECTS), fireAtAll);
   } catch (e) {
     console.log("Failed to render ranking", e);

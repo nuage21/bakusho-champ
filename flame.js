@@ -76,7 +76,7 @@ void main(){
 // ランキングで名前が出るときの炎（2026/12/25 Ryotaさん「背景のような炎に近づけたい」）
 // 背景と同じ炎の絵で、枠ごと包んで一気に燃え上がらせる（同日「もっと枠ごと燃えるようなイメージ」「ゆらめくというより燃え盛る炎」）。使えない端末では、前の光の粒（sparkle.js）のまま
 const FlameBurst = (() => {
-  const LEN = 1.6; // 燃え上がってから消えるまでの秒数
+  const LEN = 1.0; // 燃え上がってから消えるまでの秒数
   const PAD = { x: 140, up: 200, down: 80 }, K = 0.75; // 枠の内側から、炎がはみ出してよい幅。K：描く細かさ（iPad の負担を減らす）
   const VS = "attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}";
   const FS = `precision highp float;
@@ -100,19 +100,20 @@ void main(){
   vec2 z=px+vec2(fb(vec2(q.y*2.6-t*5.+seed,q.x*.8))-.5,fb(vec2(q.x*2.8+seed*2.,q.y*.9-t*4.))-.5)*vec2(90.,110.);
   vec2 o=max(vec2(max(-z.x,z.x-box.x)/140.,z.y>box.y?(z.y-box.y)/200.:-z.y/80.),0.);
   float far=length(o);
-  // 勢い：0.16秒で枠の外まではじけ、0.4秒まで燃え盛り、すき間が広がるように燃え尽きる
-  float up=1.-pow(1.-clamp(t/.16,0.,1.),3.), down=smoothstep(.36,1.4,t);
+  // 勢い：0.16秒で枠の外まではじけ、0.45秒まで燃え盛り、そこから下から上へ一気に抜けて消える（同日「引き際をシュッと」）
+  float up=1.-pow(1.-clamp(t/.13,0.,1.),3.), down=pow(clamp((t-.42)/.5,0.,1.),1.5);
   float g=fb(vec2(q.x*2.3+seed+w.x*1.6,q.y*.8-t*5.6));
-  float e=up*1.35-down*1.95-far*2.5+(g-.5)*2.;
-  float m=smoothstep(0.,.65,e)*up*(1.-smoothstep(1.3,1.6,t));
+  float lift=down*4.2*(1.-clamp((px.y+40.)/(box.y+170.),0.,1.)); // 下ほど先に消える＝上へ抜ける
+  float e=up*1.35-down*2.1-lift-far*2.5*(1.-.35*down)+(g-.5)*2.3;
+  float m=smoothstep(0.,mix(.42,.3,down),e)*up*(1.-smoothstep(.9,1.,t));
   float d=smoothstep(.3,.6,g+.2-.12*down);
-  c=min(c*mix(2.1,1.25,smoothstep(.1,.75,t))*(1.+.12*sin(t*47.+seed)*sin(t*31.)),1.)*vec3(mix(.45,1.,d),mix(.12,1.,d*d),mix(.03,1.,d*d*d));
-  c*=vec3(1.,pow(m,.6),pow(m,1.3)); // 燃え際は赤くして消す（黄色のまま薄めると緑っぽく見える）
+  c=min(c*mix(2.1,1.4,smoothstep(.1,.6,t))*(1.+.12*sin(t*47.+seed)*sin(t*31.)),1.)*vec3(mix(.45,1.,d),mix(.12,1.,d*d),mix(.03,1.,d*d*d));
+  c*=vec3(1.,pow(m,.5),pow(m,1.1)); // 燃え際は赤くして消す（黄色のまま薄めると緑っぽく見える）
   float al=clamp(max(c.r,max(c.g,c.b))*.8,0.,1.);
   // 飛び散る火の粉
   vec2 s=vec2(q.x*3.4+sin(q.y*2.+seed)*.3,q.y*2.6-t*10.); vec2 sc=floor(s); float sr=h(sc+seed);
   float sp=sr>.6?smoothstep(.1,0.,length((fract(s)-vec2(h(sc+3.1),h(sc+7.7))*.6-.2)*vec2(1.3,.55))):0.;
-  sp*=up*(1.-smoothstep(.7,1.4,t));
+  sp*=up*(1.-smoothstep(.6,1.,t));
   vec2 ed=min(v,1.-v)*vec2(box.x+280.,box.y+280.); float edge=smoothstep(0.,45.,min(ed.x,ed.y));
   gl_FragColor=(vec4(c,al)*m+vec4(1.,.62,.22,.6)*sp)*edge;
 }`;

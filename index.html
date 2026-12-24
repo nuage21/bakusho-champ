@@ -551,6 +551,7 @@ function stageReceive(conn, m) {
   if (m.t === "intro" && m.c) { stopRun(); showIntro(m.c, !!m.silent, false, !!m.after); }
   else if (m.t === "video" && m.c) { stopRun(); playVideo(m.c); }
   else if (m.t === "vctl") videoCtl(m.a);
+  else if (m.t === "rescan") loadVideos();
   else if (m.t === "prepare" && m.c) { stopRun(); prepareStage(m.c); ST.screen = "judge"; }
   else if (m.t === "start" && m.c) { stopRun(); prepareStage(m.c, ST.screen === "judge" && String(ST.order) === String(m.c.order)); startPerformance(m.cues || {}, m.ranking || []); }
   else if (m.t === "title") { stopRun(); showTitle(m.order); ST.vnext = m.next || ""; if (ST.vids[ST.vnext]) prepareVideoAudio(ST.vnext); }
@@ -696,28 +697,50 @@ async function chunkBytes(id, start) {
   u.mime = got.mimeType;
   return u;
 }
+// 開いたときに全部取り込む。あとから動画フォルダの名前が変わった・動画が増えたときは、司会からの合図（rescan）でもう一度一覧を読み、
+// 同じ動画（id）なら名前だけ付け替え、無いものだけ取り込む（2026/12/24 取り込んだあとにエキシビションへ替えたら「見つかりません」になった）
 async function loadVideos() {
+  if (ST.vbusy) return;
+  ST.vbusy = true;
+  try { await loadVideosNow(); } finally { ST.vbusy = false; }
+}
+function renameVids(items) {
+  const now = {};
+  Object.entries(ST.vids).forEach(([old, v]) => {
+    const hit = items.find((x) => x[1].id === v.id), name = hit ? hit[0] : old;
+    if (!hit && now[old]) return; // 送り直す前の動画。同じ名前の新しいほうを残す
+    now[name] = v;
+    if (name === old) return;
+    if (VA.folder === old) VA.folder = name;
+    if (ST.vfolder === old) ST.vfolder = name;
+  });
+  ST.vids = now;
+}
+async function loadVideosNow() {
   let list = null, sc = {};
   while (!list) {
     try { const r = await gasGet({ api: "videos" }, 60000); sc = r.scenes || {}; list = r.videos || {}; }
     catch (e) { ST.verr = "動画の一覧を読めません（やり直し中）"; broadcast(); await sleep(5000); }
   }
   ST.scenes = Object.keys(sc);
-  if (sc.standby) chunkBytes(sc.standby.id, 0).then((u) => { if (!u) return; ST.title = URL.createObjectURL(new Blob([u], { type: u.mime })); new Image().src = ST.title; broadcast(); });
+  if (sc.standby && !ST.title) chunkBytes(sc.standby.id, 0).then((u) => { if (!u) return; ST.title = URL.createObjectURL(new Blob([u], { type: u.mime })); new Image().src = ST.title; broadcast(); });
   // 使う順（エキシビション → オープニング → 賞金発表 → 1番から）に取り込む
   const items = Object.entries(list).sort((a, b) => /^EX /.test(b[0]) - /^EX /.test(a[0]) || a[0].localeCompare(b[0], "ja", { numeric: true }));
   const exN = items.filter((x) => /^EX /.test(x[0])).length;
   items.splice(exN, 0, ...["opening", "prize"].filter((k) => sc[k]).map((k) => ["#" + k, sc[k]]));
-  ST.vtotal = items.length; ST.verr = ""; broadcast();
+  renameVids(items);
+  const need = items.filter(([folder, f]) => !ST.vids[folder] || ST.vids[folder].id !== f.id);
+  ST.vtotal = items.length; ST.vdone = items.length - need.length; ST.verr = ""; broadcast();
   // 8MBずつのかたまりを、歌う順に並べて4本同時に取りに行く（1本ずつより速い）。1人分そろった人から使える
   const CH = 8388608, PAR = 4;
-  const files = items.map(([folder, f]) => ({ folder, f, parts: [], left: Math.max(1, Math.ceil(f.size / CH)), failed: false }));
+  const files = need.map(([folder, f]) => ({ folder, f, parts: [], left: Math.max(1, Math.ceil(f.size / CH)), failed: false }));
   const tasks = [];
   files.forEach(x => { for (let i = 0; i < x.left; i++) tasks.push({ x, i }); });
   let next = 0;
   const finish = x => {
     if (x.failed) { ST.verr = ((SCENES.find((s) => s.videoFolder === x.folder) || {}).name || x.folder) + " を取り込めませんでした"; broadcast(); return; }
-    ST.vids[x.folder] = { url: URL.createObjectURL(new Blob(x.parts, { type: x.f.mimeType || "video/mp4" })) };
+    const blob = new Blob(x.parts, { type: x.f.mimeType || "video/mp4" });
+    ST.vids[x.folder] = { id: x.f.id, blob, url: URL.createObjectURL(blob) };
     x.parts = null; ST.vdone++;
     if (x.folder === ST.vnext && ST.screen === "title") prepareVideoAudio(x.folder); // スタンバイ画像の間に、次の動画の音を取り出しておく
     const v = $("stgVideo"); if (!v.getAttribute("src")) v.src = ST.vids[x.folder].url; // 音を出せる準備（unlockVideo）に使う
@@ -748,15 +771,83 @@ function unlockVideo() {
 // 音だけを Web Audio（演出の音と同じ仕組み。大画面を1回触れば鳴る）で同時に鳴らす。
 // 音は紹介画面を出したときに、その人の動画から取り出しておく（1人分だけ持つ）
 const VA = { folder: null, buf: null, busy: null, src: null };
+// 動画から音声（AAC）だけを抜き出す。映像ごと読ませると、大きい動画や mov で iPad が音を取り出せない（2026/12/24 オープニング118MBが無音になった）
+// 形式が違うときは null を返し、これまでどおり動画を丸ごと読ませる
+async function aacOf(blob) {
+  const view = async (a, b) => new DataView(await blob.slice(a, b).arrayBuffer());
+  const boxes = (d, a, b) => {
+    const o = [];
+    while (a + 8 <= b) {
+      let n = d.getUint32(a), h = 8;
+      if (n === 1) { n = Number(d.getBigUint64(a + 8)); h = 16; } else if (n === 0) n = b - a;
+      if (n < h) break;
+      o.push({ t: String.fromCharCode(d.getUint8(a + 4), d.getUint8(a + 5), d.getUint8(a + 6), d.getUint8(a + 7)), a: a + h, b: Math.min(b, a + n) }); a += n;
+    }
+    return o;
+  };
+  let moov = null;
+  for (let at = 0; at + 8 <= blob.size && !moov;) {
+    const d = await view(at, at + 16); let n = d.getUint32(0);
+    if (n === 1) n = Number(d.getBigUint64(8)); else if (n === 0) n = blob.size - at;
+    if (n < 8) return null;
+    if (d.getUint32(4) === 0x6d6f6f76) moov = await view(at + 8, at + n);
+    at += n;
+  }
+  if (!moov) return null;
+  const d = moov, find = (x, path) => path.split("/").reduce((q, t) => q && boxes(d, q.a, q.b).find((y) => y.t === t), x);
+  const trak = boxes(d, 0, d.byteLength).filter((x) => x.t === "trak").find((x) => { const h = find(x, "mdia/hdlr"); return h && d.getUint32(h.a + 8) === 0x736f756e; });
+  const st = trak && find(trak, "mdia/minf/stbl"); if (!st) return null;
+  const T = {}; boxes(d, st.a, st.b).forEach((x) => { T[x.t] = x; });
+  const co = T.stco || T.co64; if (!T.stsd || !T.stsc || !T.stsz || !co) return null;
+  // 音声の種類（AAC-LC だけ）・周波数・チャンネル
+  let e = -1; for (let i = T.stsd.a; i + 4 < T.stsd.b; i++) if (d.getUint32(i) === 0x65736473) { e = i + 8; break; }
+  if (e < 0) return null;
+  const tag = () => { const t = d.getUint8(e++); let n = 0, c; do { c = d.getUint8(e++); n = n << 7 | c & 127; } while (c & 128); return [t, n]; };
+  if (tag()[0] !== 3) return null; const fl = d.getUint8(e + 2); e += 3 + (fl & 128 ? 2 : 0) + (fl & 32 ? 2 : 0); if (fl & 64) return null;
+  if (tag()[0] !== 4 || d.getUint8(e) !== 0x40) return null; e += 13;
+  if (tag()[0] !== 5) return null;
+  const asc = d.getUint16(e), sfi = asc >> 7 & 15, ch = asc >> 3 & 15;
+  if (asc >> 11 !== 2 || sfi > 12 || ch < 1 || ch > 7) return null;
+  // 音声のかたまりの場所
+  const one = d.getUint32(T.stsz.a + 4), cnt = d.getUint32(T.stsz.a + 8), size = (i) => one || d.getUint32(T.stsz.a + 12 + i * 4);
+  const runs = d.getUint32(T.stsc.a + 4), chunks = d.getUint32(co.a + 4), parts = []; let k = 0, total = 0;
+  for (let c = 0, g = 0; c < chunks && k < cnt; c++) {
+    while (g + 1 < runs && d.getUint32(T.stsc.a + 8 + (g + 1) * 12) <= c + 1) g++;
+    const off = T.co64 ? Number(d.getBigUint64(co.a + 8 + c * 8)) : d.getUint32(co.a + 8 + c * 4); let len = 0;
+    for (let j = d.getUint32(T.stsc.a + 12 + g * 12); j > 0 && k < cnt; j--) len += size(k++);
+    parts.push(blob.slice(off, off + len)); total += len;
+  }
+  const raw = new Uint8Array(await new Blob(parts).arrayBuffer()); if (raw.length !== total || k !== cnt) return null;
+  // 1コマごとに見出し（ADTS）を付けて、音声だけのファイルにする
+  const out = new Uint8Array(total + cnt * 7);
+  for (let i = 0, a = 0, b = 0; i < cnt; i++) {
+    const n = size(i), f = n + 7;
+    out.set([255, 241, 64 | sfi << 2 | ch >> 2, (ch & 3) << 6 | f >> 11, f >> 3 & 255, (f & 7) << 5 | 31, 252], b);
+    out.set(raw.subarray(a, a + n), b + 7); a += n; b += f;
+  }
+  // 頭の余り（約0.05秒）。動画では飛ばされる部分なので、鳴らすときに同じだけ飛ばす
+  const el = find(trak, "edts/elst"), md = find(trak, "mdia/mdhd"); let skip = 0;
+  if (el && md && d.getUint8(el.a) === 0 && d.getUint32(el.a + 4) === 1) skip = Math.max(0, d.getInt32(el.a + 12)) / d.getUint32(md.a + (d.getUint8(md.a) ? 20 : 12));
+  return { data: out.buffer, skip, sec: cnt * 1024 / [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350][sfi] };
+}
+function decodeAudio(ab) { return new Promise((res, rej) => { const p = AU.ac.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); }); }
+async function videoSound(item) {
+  const blob = item.blob || await (await fetch(item.url)).blob();
+  try {
+    const a = await aacOf(blob);
+    if (a) { const buf = await decodeAudio(a.data); buf.skip = buf.duration > a.sec - a.skip / 2 ? a.skip : 0; return buf; } // 端末が頭の余りを自分で切っていたら、飛ばさない
+  } catch (e) {}
+  if (item.big) return null;
+  return decodeAudio(await blob.arrayBuffer());
+}
 function prepareVideoAudio(folder) {
   const item = ST.vids[folder];
-  if (!item || !AU.ac || item.big) return Promise.resolve(null);
+  if (!item || !AU.ac) return Promise.resolve(null);
   if (VA.folder === folder && (VA.buf || VA.busy)) return VA.busy || Promise.resolve(VA.buf);
   VA.folder = folder; VA.buf = null;
   VA.busy = (async () => {
     try {
-      const ab = await (await fetch(item.url)).arrayBuffer();
-      const buf = await new Promise((res, rej) => { const p = AU.ac.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+      const buf = await videoSound(item);
       if (VA.folder === folder) VA.buf = buf;
       return buf;
     } catch (e) { return null; } finally { if (VA.folder === folder) VA.busy = null; }
@@ -787,7 +878,7 @@ async function playVideo(c) {
   };
   v.ontimeupdate = () => { const t = Math.floor(v.currentTime); if (t !== ST.vsec) { ST.vsec = t; broadcast(); } }; // 司会に再生の時間を知らせる
   tryResume();
-  if (!item.big) { try { await Promise.race([prepareVideoAudio(c.videoFolder), sleep(8000)]); } catch (e) {} }
+  try { await Promise.race([prepareVideoAudio(c.videoFolder), sleep(8000)]); } catch (e) {}
   if (ST.screen !== "video" || ST.vseq !== seq || ST.vpaused) return; // 待つ間に別の操作が来た
   runVideo();
 }
@@ -800,8 +891,9 @@ function runVideo() {
     v.muted = true;
     v.onplaying = () => {
       stopVideoAudio();
-      if (v.paused || v.currentTime >= buf.duration) return;
-      VA.src = playBuf(buf, Math.max(0, v.currentTime || 0));
+      const at = Math.max(0, v.currentTime || 0) + (buf.skip || 0);
+      if (v.paused || at >= buf.duration) return;
+      VA.src = playBuf(buf, at);
     };
     const p = v.play(); if (p && p.catch) p.catch(() => {});
     return;
@@ -810,7 +902,10 @@ function runVideo() {
   v.onplaying = null; v.muted = false;
   const p = v.play();
   // 音つきで再生できないときは、音を消して流し、司会に「大画面を1回タップ」と知らせる（タップで音が出る）
-  if (p && p.catch) p.catch((e) => { if (v.paused && ST.vpaused || e.name === "AbortError") return; ST.vblocked = true; v.muted = true; const q = v.play(); if (q && q.catch) q.catch(() => {}); broadcast(); });
+  if (p && p.catch) p.catch((e) => { if (v.paused && ST.vpaused || e.name === "AbortError") return; ST.vblocked = true; v.muted = true; const q = v.play(); if (q && q.catch) q.catch(() => {}); broadcast();
+    // 音の取り出しがまだ続いていたら、できたところから鳴らす
+    const seq = ST.vseq; if (VA.busy) VA.busy.then((b) => { if (b && ST.vseq === seq && ST.screen === "video" && ST.vblocked && !ST.vpaused) { ST.vblocked = false; runVideo(); broadcast(); } });
+  });
 }
 // 司会からの操作：pause 一時停止／resume 続きから／back10 10秒戻す／restart 最初から
 function videoCtl(a) {
@@ -1072,7 +1167,16 @@ function renderVidState() {
   if (s.vdone < s.vtotal) { d.className = "dot warn"; t.textContent = `取り込み中 ${s.vdone}/${s.vtotal}本（${s.vmb}MB）`; return; }
   d.className = "dot ok"; t.textContent = `${s.vtotal}本 取り込み済み`;
 }
+// 出場者の動画が大画面に見当たらなければ、大画面に一覧を読み直してもらう（流している間は送らない）
+function askRescan() {
+  const st = stageOpen() ? RM.stage : null;
+  if (!st || st.vtotal < 0 || (st.vdone < st.vtotal && !st.verr) || ["video", "running"].includes(st.screen)) return;
+  if (!contestants().some((c) => c.videoFolder && !(st.vids || []).includes(c.videoFolder))) return;
+  if (Date.now() - (RM.rescanAt || 0) < 20000) return;
+  RM.rescanAt = Date.now(); try { RM.conn.send({ t: "rescan" }); } catch (e) {}
+}
 function renderStageState(msg) {
+  askRescan();
   renderVidState();
   const d = $("dStage"), t = $("tStage");
   if (!stageOpen()) { d.className = "dot ng"; t.textContent = msg || "つないでいます…"; }
@@ -1171,7 +1275,7 @@ function renderScene(c) {
   $("selName").textContent = numName(c);
   $("selChips").classList.add("hide"); $("selSay").classList.add("hide");
   $("selSong").innerHTML = ex && (c.artist || c.song) ? songHtml(c.artist, c.song) : ""; setHtml("selAlt", "");
-  setHtml("selOrder", ex ? `<div class="ordrow"><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">エキシビションをやめる</button></div>` : "");
+  setHtml("selOrder", "");
   const st = stageOpen() ? RM.stage : null, same = !!(st && String(st.order) === String(c.order));
   const main = $("btnStart"), sub = $("btnSub");
   sub.classList.add("hide"); $("btnSub2").classList.add("hide"); sub.classList.remove("arm"); $("vidCtl").classList.add("hide");

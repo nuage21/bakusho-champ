@@ -553,7 +553,7 @@ function stageReceive(conn, m) {
   else if (m.t === "vctl") videoCtl(m.a);
   else if (m.t === "prepare" && m.c) { stopRun(); prepareStage(m.c); ST.screen = "judge"; }
   else if (m.t === "start" && m.c) { stopRun(); prepareStage(m.c, ST.screen === "judge" && String(ST.order) === String(m.c.order)); startPerformance(m.cues || {}, m.ranking || []); }
-  else if (m.t === "title") { stopRun(); showTitle(m.order); }
+  else if (m.t === "title") { stopRun(); showTitle(m.order); ST.vnext = m.next || ""; if (ST.vids[ST.vnext]) prepareVideoAudio(ST.vnext); }
   else if (m.t === "flame") { stopRun(); showStandby(); ST.order = m.order; }
   broadcast();
 }
@@ -719,6 +719,7 @@ async function loadVideos() {
     if (x.failed) { ST.verr = ((SCENES.find((s) => s.videoFolder === x.folder) || {}).name || x.folder) + " を取り込めませんでした"; broadcast(); return; }
     ST.vids[x.folder] = { url: URL.createObjectURL(new Blob(x.parts, { type: x.f.mimeType || "video/mp4" })) };
     x.parts = null; ST.vdone++;
+    if (x.folder === ST.vnext && ST.screen === "title") prepareVideoAudio(x.folder); // スタンバイ画像の間に、次の動画の音を取り出しておく
     const v = $("stgVideo"); if (!v.getAttribute("src")) v.src = ST.vids[x.folder].url; // 音を出せる準備（unlockVideo）に使う
     broadcast();
   };
@@ -765,7 +766,7 @@ function prepareVideoAudio(folder) {
 function stopVideoAudio(fade) { endSrc(VA.src, fade); VA.src = null; }
 async function playVideo(c) {
   const item = ST.vids[c.videoFolder];
-  if (!item) { if (c.scene) { showStandby(); ST.order = c.order; } else { prepareStage(c); ST.screen = "judge"; } return; }
+  if (!item) { if (videoOnly(c)) { showStandby(); ST.order = c.order; } else { prepareStage(c); ST.screen = "judge"; } return; }
   const fade = ghost();
   stopBgm(); hideVideo();
   const v = $("stgVideo"), seq = ST.vseq;
@@ -779,7 +780,7 @@ async function playVideo(c) {
   // オープニングと賞金発表は、終わったら炎の背景にする。次に流すものの音は、ここで先に取り出しておく（押してから待たせない）
   v.onended = () => {
     stopVideoAudio();
-    if (c.scene) { showStandby(); ST.order = c.order; } else showIntro(c, true, false, true);
+    if (videoOnly(c)) { showStandby(); ST.order = c.order; } else showIntro(c, true, false, true);
     const nx = c.scene === "opening" ? "#prize" : isEx(c) && !ST.demo ? "#opening" : "";
     if (ST.vids[nx]) prepareVideoAudio(nx);
     broadcast();
@@ -1105,8 +1106,10 @@ function hhmmss(ms) { const d = new Date(ms); return [d.getHours(), d.getMinutes
 function contestants() { return (RM.data && RM.data.contestants) || []; }
 // 歌唱順 0 はエキシビション（採点なし・ランキングなし）。2026/12/24
 function isEx(c) { return !!c && c.order !== null && c.order !== "" && Number(c.order) === 0; }
+// 名前や採点の画面を出さず、動画だけを流すもの（エキシビションも、スタンバイ画像 → 動画 → オープニング。2026/12/24 Ryotaさん）
+function videoOnly(c) { return !!c && (!!c.scene || isEx(c)); }
 function numName(c) { return c.scene ? c.name : isEx(c) ? "エキシビション　" + c.name : `${c.order}. ${c.name}`; }
-function goLabel(n) { return !n ? "全員終わりました" : n.scene === "standby" ? "▶ スタンバイ画像を出す" : n.scene ? `▶ ${n.name}を流す` : `▶ 次の人へ　${numName(n)}`; }
+function goLabel(n) { return !n ? "全員終わりました" : n.scene === "standby" ? "▶ スタンバイ画像を出す" : n.scene ? `▶ ${n.name}を流す` : isEx(n) ? "▶ エキシビションを流す" : `▶ 次の人へ　${numName(n)}`; }
 function markShown(c) { RM.shown.add(String(c.order)); localStorage.setItem(ID_PREFIX + "shown", JSON.stringify([...RM.shown])); }
 // 出場者のほかに大画面へ出すもの。order は "s:" で始まる。一覧では出場者と同じ並びに入れる（2026/12/24）
 const SCENES = [["standby", "スタンバイ"], ["opening", "オープニング"], ["prize", "賞金発表"]].map(([scene, name]) => ({ scene, name, order: "s:" + scene, videoFolder: scene === "standby" ? "" : "#" + scene }));
@@ -1162,12 +1165,14 @@ function noteVideo(st) {
   const o = findC(st.order);
   if (o && (o.scene || isEx(o)) && !RM.shown.has(String(o.order))) markShown(o);
 }
-// スタンバイ画像・オープニング・賞金発表のボタン
+// スタンバイ画像・エキシビション・オープニング・賞金発表のボタン
 function renderScene(c) {
-  $("selName").textContent = c.name;
+  const ex = isEx(c);
+  $("selName").textContent = numName(c);
   $("selChips").classList.add("hide"); $("selSay").classList.add("hide");
-  $("selSong").innerHTML = ""; setHtml("selAlt", ""); setHtml("selOrder", "");
-  const st = stageOpen() ? RM.stage : null, same = !!(st && String(st.order) === c.order);
+  $("selSong").innerHTML = ex && (c.artist || c.song) ? songHtml(c.artist, c.song) : ""; setHtml("selAlt", "");
+  setHtml("selOrder", ex ? `<div class="ordrow"><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">エキシビションをやめる</button></div>` : "");
+  const st = stageOpen() ? RM.stage : null, same = !!(st && String(st.order) === String(c.order));
   const main = $("btnStart"), sub = $("btnSub");
   sub.classList.add("hide"); $("btnSub2").classList.add("hide"); sub.classList.remove("arm"); $("vidCtl").classList.add("hide");
   noteVideo(st);
@@ -1179,25 +1184,24 @@ function renderScene(c) {
     return;
   }
   const ready = !st || (title ? st.title : (st.vids || []).includes(c.videoFolder));
-  btn(main, ready ? goLabel(c) : title ? "画像を取り込み中…" : st.verr && st.verr.startsWith(c.name) ? "取り込めませんでした" : "動画を取り込み中…", "show", !st || !ready);
+  const lost = ex && (!c.videoFolder || (st && st.vtotal >= 0 && st.vdone >= st.vtotal));
+  btn(main, ready ? goLabel(c) : lost ? "動画が見つかりません" : title ? "画像を取り込み中…" : st.verr && st.verr.startsWith(c.name) ? "取り込めませんでした" : "動画を取り込み中…", "show", !st || !ready);
   if (!ready) btn(sub, goLabel(n), "next", !n);
 }
 function renderSel() {
   const c = RM.sel !== null ? findC(RM.sel) : null;
   $("selCard").classList.toggle("hide", !c);
   if (!c) return;
-  if (c.scene) { renderScene(c); return; }
+  if (videoOnly(c)) { renderScene(c); return; }
   $("selSay").classList.remove("hide");
-  const ex = isEx(c);
   $("selName").textContent = numName(c);
-  $("selChips").classList.toggle("hide", ex);
+  $("selChips").classList.remove("hide");
   $("selChips").innerHTML = (c.scores || []).map((s, i) => `<div class="chip${s === null ? "" : " done"}">${esc(c.judgeNames[i] || "審査員" + (i + 1))}<b>${s === null ? "未" : esc(s)}</b></div>`).join("");
   const missing = (c.scores || []).map((s, i) => s === null ? (c.judgeNames[i] || "審査員" + (i + 1)) : null).filter(Boolean);
   const say = $("selSay");
-  if (ex) { say.className = "say ok"; say.textContent = "採点なし"; }
-  else if (missing.length === 0) { const r = rankOf(c.order); say.className = "say ok"; say.textContent = `5人そろいました。合計 ${c.total}点` + (r ? `・今 ${r.rank}位${r.ties > 1 ? `（同点 ${r.ties}人）` : ""}` : ""); }
+  if (missing.length === 0) { const r = rankOf(c.order); say.className = "say ok"; say.textContent = `5人そろいました。合計 ${c.total}点` + (r ? `・今 ${r.rank}位${r.ties > 1 ? `（同点 ${r.ties}人）` : ""}` : ""); }
   else { say.className = "say wait"; say.innerHTML = nb(`あと${missing.length}人：`) + missing.map((n, i) => nb(n + (i < missing.length - 1 ? "・" : ""))).join(""); }
-  setHtml("selOrder", ex ? `<div class="ordrow"><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">エキシビションをやめる</button></div>` : `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="selOrdIn" value="${esc(c.order)}"><button onclick="setOrderUI(${esc(c.entryNo)}, $('selOrdIn').value)">変える</button><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">未定に戻す</button></div>`);
+  setHtml("selOrder", `<div class="ordrow"><span>歌唱順</span><input type="number" inputmode="numeric" id="selOrdIn" value="${esc(c.order)}"><button onclick="setOrderUI(${esc(c.entryNo)}, $('selOrdIn').value)">変える</button><button class="gray" onclick="setOrderUI(${esc(c.entryNo)}, '')">未定に戻す</button></div>`);
   $("selSong").innerHTML = (c.artist || c.song ? songHtml(c.artist, c.song) : "") + (c.videoFolder ? nb("（動画あり）") : "");
   setHtml("selAlt", [["登場時", c.before], ["歌唱後", c.after]].filter((x) => x[1]).map((x) => `<div>${nb(x[0] + "：")}${x[1].map((t, i) => nb((t || "（なし）") + (i < 2 ? " /" : ""))).join(" ")}</div>`).join(""));
   const st = stageOpen() ? RM.stage : null;
@@ -1215,13 +1219,6 @@ function renderSel() {
     const ready = c.videoFolder && (st.vids || []).includes(c.videoFolder);
     const vidLabel = !c.videoFolder ? "" : ready ? "▶ 動画スタート" : (st.vdone < st.vtotal || st.vtotal < 0 ? "動画を取り込み中…" : "動画が見つかりません");
     const judgeLabel = missing.length === 0 ? "▶ 採点画面へ（5人そろいました）" : `▶ 採点画面へ（あと${missing.length}人）`;
-    if (ex) { // 採点が無いので、動画のあとは次の人へ
-      const n = nextOf(c), next = goLabel(n);
-      if (c.videoFolder && !seenVideo(c)) { btn(main, vidLabel, "video", !ready); btn(sub, next, "next", !n); }
-      else { btn(main, next, "next", !n); if (c.videoFolder) btn(sub, vidLabel.replace("動画スタート", "動画をもう一度"), "video", !ready); }
-      btn(sub2, "♪ 登場の音楽をもう一度", "music");
-      return;
-    }
     const played = seenVideo(c); // 見終わったら、一番上は次に進むボタンにする（続けて押しても、動画がもう一度流れない）
     if (c.videoFolder && missing.length > 0 && !played) { btn(main, vidLabel, "video", !ready); btn(sub, judgeLabel, "judge"); }
     else { btn(main, judgeLabel, "judge"); if (c.videoFolder) btn(sub, vidLabel.replace("動画スタート", "動画をもう一度"), "video", !ready); }
@@ -1250,7 +1247,7 @@ function renderVidCtl(st, same, btn, main, sub) {
   $("vcPause").classList.toggle("hide", !!st.vpaused);
   b("vcPause", "pause", "⏸ 一時停止"); b("vcBack10", "back10", "10秒戻す"); b("vcRestart", "restart", "最初から");
   const a = armed("vstop");
-  btn(sub, a ? "もう一度押すと、動画をやめます" : String(st.order).startsWith("s:") ? "■ 動画をやめて炎の背景にする" : "■ 動画をやめて紹介画面に戻す", "vstop"); sub.classList.toggle("arm", a);
+  btn(sub, a ? "もう一度押すと、動画をやめます" : String(st.order).startsWith("s:") || Number(st.order) === 0 ? "■ 動画をやめて炎の背景にする" : "■ 動画をやめて紹介画面に戻す", "vstop"); sub.classList.toggle("arm", a);
 }
 function vidTap(mode) {
   const st = stageOpen() ? RM.stage : null; if (!st || st.screen !== "video") return;
@@ -1259,12 +1256,12 @@ function vidTap(mode) {
   ARM.mode = "";
   if (mode === "vstop") {
     const c = findC(st.order); if (!c) return;
-    if (c.scene) { if (send({ t: "flame", order: c.order })) st.screen = "standby"; }
+    if (videoOnly(c)) { if (send({ t: "flame", order: c.order })) st.screen = "standby"; }
     else if (send({ t: "intro", c: stagePayload(c), silent: true, after: true })) st.screen = "intro";
   } else if (send({ t: "vctl", a: mode })) st.vpaused = mode === "pause" || (mode === "back10" && st.vpaused);
   renderSel();
 }
-function hasIntro(c) { return !!(c && (isEx(c) || c.artist || c.song || c.videoFolder || c.before)); }
+function hasIntro(c) { return !!(c && (c.artist || c.song || c.videoFolder || c.before)); }
 function seenVideo(c) { return RM.vplayed === String(c.order); }
 function showMsg(c) { return { t: hasIntro(c) ? "intro" : "prepare", c: stagePayload(c), after: seenVideo(c) }; }
 // ランキングの次に進む人：歌唱順でこの人より後ろの、まだ演出していない人。後ろにいなければ、とばした人に戻る（2026/12/23 Ryotaさん）
@@ -1278,11 +1275,11 @@ function doMode(mode) {
   const c = RM.sel !== null ? findC(RM.sel) : null; if (!c) return;
   if (mode === "next") { const n = nextOf(c); if (n && stageOpen()) { if (isEx(c)) markShown(c); pick(n.order); doMode("show"); } return; }
   if (mode === "show") RM.vplayed = null;
-  if (c.scene) {
+  if (videoOnly(c)) {
     if (mode !== "show") return;
     const title = c.scene === "standby";
     if (!title && !(RM.stage && (RM.stage.vids || []).includes(c.videoFolder))) { renderSel(); return; } // まだ取り込み中。選ぶだけにする
-    if (send(title ? { t: "title", order: c.order } : { t: "video", c })) { RM.stage.screen = title ? "title" : "video"; RM.stage.order = c.order; RM.stage.vt = 0; RM.stage.vpaused = false; renderSel(); }
+    if (send(title ? { t: "title", order: c.order, next: (nextOf(c) || {}).videoFolder } : { t: "video", c: c.scene ? c : stagePayload(c) })) { RM.stage.screen = title ? "title" : "video"; RM.stage.order = c.order; RM.stage.vt = 0; RM.stage.vpaused = false; renderSel(); }
     return;
   }
   const p = stagePayload(c);
@@ -1548,7 +1545,7 @@ function renderMy() {
       <progress id="myPg" max="1" value="0" class="hide"></progress>
       <div class="m" id="myUpMsg"></div>
     </div>
-    <div class="jcard fm">
+    <div class="jcard fm${isEx(d) ? " hide" : ""}">
       <button class="btn sub" id="slOpen" onclick="slidesOpen()"></button>
       <div id="slBox" class="${d.before || d.after ? "" : "hide"}">
       ${SLIDES.map((x, n) => `<div class="sltitle" style="margin-top:${n ? 28 : 18}px">${x.t}</div>
@@ -1598,7 +1595,7 @@ function renderSlides() {
 const DM = { idle: true, seen: false, cues: {}, vid: null, pct: 0, err: false };
 function demoC() {
   const d = MY.d;
-  return { order: 1, name: $("myName").value.trim(), artist: $("myArtist").value.trim(), song: $("mySong").value.trim(), videoFolder: d.video ? d.videoFolder : "", before: slideVal("before"), after: slideVal("after"),
+  return { order: isEx(d) ? 0 : 1, name: $("myName").value.trim(), artist: $("myArtist").value.trim(), song: $("mySong").value.trim(), videoFolder: d.video ? d.videoFolder : "", before: slideVal("before"), after: slideVal("after"),
     scores: [90, 90, 90, 90, 90], total: 450, judgeNames: [1, 2, 3, 4, 5].map((i) => "審査員" + i) };
 }
 function demoUnmount() { stopRun(); hideVideo(true); document.querySelectorAll(".ghost").forEach((g) => g.remove()); ST.box = null; document.body.append($("stage-panel"), $("stgVideo")); $("stage-panel").classList.remove("on"); }
@@ -1640,9 +1637,10 @@ function demoRender() {
   const vid = !c.videoFolder ? "動画がまだありません" : ready ? "▶ 動画スタート" : DM.err ? "動画を取り込めませんでした。もう一度" : `動画を取り込み中… ${DM.pct}%`;
   const vidBtn = [vid, DM.err ? "load" : "video", !ready && !DM.err];
   let main, subs = [];
-  if (s === "idle") main = ["▶ 登場（名前と音楽）", "show"];
+  if (isEx(c) && s !== "video") main = !c.videoFolder ? vidBtn : DM.seen ? ["もう一度、最初から", "reset"] : DM.idle ? ["▶ エキシビションを流す", "show"] : vidBtn; // 名前の画面は出さず、動画だけ
+  else if (s === "idle") main = ["▶ 登場（名前と音楽）", "show"];
   else if (s === "intro") {
-    if (DM.seen || !c.videoFolder) { main = isEx(MY.d) ? ["もう一度、最初から", "reset"] : ["▶ 採点画面へ", "judge"]; subs.push(c.videoFolder ? ["動画をもう一度", "video"] : ["動画がまだありません", "", true]); }
+    if (DM.seen || !c.videoFolder) { main = ["▶ 採点画面へ", "judge"]; subs.push(c.videoFolder ? ["動画をもう一度", "video"] : ["動画がまだありません", "", true]); }
     else { main = vidBtn; subs.push(["♪ 音楽をもう一度", "show"]); }
   } else if (s === "video") {
     main = ST.vpaused ? ["▶ 続きから", "resume"] : [`再生中　${mmss(Math.floor(v.currentTime || 0))} / ${mmss(Math.floor(v.duration || 0))}`, "", true];
@@ -1662,10 +1660,10 @@ async function demoDo(mode) {
   const t0 = Date.now();
   while (!(AU.ac && AU.ac.state === "running" && AU.buf && AU.ibuf) && Date.now() - t0 < 2500) await sleep(50);
   const c = demoC();
-  if (mode === "show") { stopRun(); if (DM.idle) DM.seen = false; DM.idle = false; showIntro(c, false, false, DM.seen); demoLoad(); }
+  if (mode === "show") { stopRun(); if (DM.idle) DM.seen = false; DM.idle = false; if (!isEx(c)) showIntro(c, false, false, DM.seen); demoLoad(); }
   else if (mode === "load") demoLoad();
   else if (mode === "video") { stopRun(); DM.seen = true; playVideo(c); }
-  else if (mode === "skip") { stopRun(); showIntro(c, true, false, true); }
+  else if (mode === "skip") { stopRun(); if (isEx(c)) showStandby(); else showIntro(c, true, false, true); }
   else if (mode === "judge") { stopRun(); prepareStage(c); ST.screen = "judge"; }
   else if (mode === "start") { stopRun(); prepareStage(c, true); startPerformance(DM.cues, [{ name: lastName(c), total: 450 }, { name: "見本A", total: 440 }, { name: "見本B", total: 430 }]); }
   else if (mode === "reset") { demoIdle(); return; }

@@ -237,12 +237,12 @@
 "use strict";
 // 爆唱王 司会・大画面（2026/12/10〜）
 // ・大画面（iPad）が部屋の親。司会のスマホが PeerJS で直接つながり、合図を送る
-// ・出場者・点数・審査員は新しいスプシ「爆唱王 次回版」だけを使う（元の「爆唱王」スプシは読まない。2026/12/10 Ryotaさん）
-// ・GAS「爆唱王 次回版」（下の GAS_API）が読み書きする。審査員の採点もこのページ（?role=judge）から
+// ・出場者・点数・審査員はスプシ「爆唱王」（GAS の SS_ID）だけを使う
+// ・GAS「爆唱王」（下の GAS_API）が読み書きする。審査員の採点もこのページ（?role=judge）から
 // ・紹介画面（Keynote と同じ絵）→ 本人の動画 → 審査画面 → 演出、の順に司会が進める
 // ・演出（秒数・ランキングの炎）は GAS 版 ControlJs.html の startPerformance／renderRankingRows と同じ
-const GAS_API = "https://script.google.com/macros/s/AKfycbxBAIuleAaEsgu6LmgVqhVxs2L__IktYyCV0rRM_ryKKiAiE2bNZV1paEclVKMc65uv1A/exec"; // GAS「爆唱王 次回版」。?api= で差し替えて試せる
-// 部屋と保存の名前。今日（2026/12/10）の bakusho-o（bakushoo-v1-）とぶつからないよう、次回版は別の名前にする
+const GAS_API = "https://script.google.com/macros/s/AKfycbxBAIuleAaEsgu6LmgVqhVxs2L__IktYyCV0rRM_ryKKiAiE2bNZV1paEclVKMc65uv1A/exec"; // GAS「爆唱王」。?api= で差し替えて試せる
+// 部屋と保存の名前。古いアプリ bakusho-o（bakushoo-v1-）とは別の名前
 const ID_PREFIX = "bakusho-champ-v1-";
 const ROOM = new URLSearchParams(location.search).get("ch") || "main"; // ?ch= は試験用（本番の大画面とぶつからないように）。 // 部屋は1つだけ（2026/12/10 Ryotaさん「いくつも部屋をつくることはない」）。大画面はいつもこの名前で待つ
 const params = new URLSearchParams(location.search);

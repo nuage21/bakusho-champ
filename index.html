@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>爆唱王</title>
 <!-- 演出の見た目・炎・BGM は GAS 版（gas/爆唱王）から make-assets.js でそのまま写したもの。手で直さない -->
-<link rel="stylesheet" href="stage.css?v=1224b">
+<link rel="stylesheet" href="stage.css?v=1224c">
 <link rel="stylesheet" href="sparkle.css">
 <style>
   html, body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -75,14 +75,17 @@
   body.stage-mode .stage-container { overflow: visible; }
   /* 演出の上の余り：炎の絵を上下逆にしてつなぎ、黒へ消していく（境目の線を見せない） */
   body.stage-mode .fire-bg { position: absolute; left: 0; bottom: 100%; width: 100%; height: 400px; background: url(flame-bg.jpg) center top / 1920px 1080px no-repeat; transform: scaleY(-1); -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent); }
-  body.stage-mode #screen-title::before { content: ""; position: absolute; left: 0; bottom: 100%; width: 100%; height: 400px; background: #000; }
+  /* 動く炎（flame.js）。いちばん下に敷き、枠と文字は透明な絵で上に重ねる。使えない端末では .stage-container と .fire-bg の止まった絵が見える */
+  #flame-live { position: absolute; left: 0; bottom: 0; width: 1920px; height: 1480px; }
+  body.live-flame .fire-bg { display: none; }
+  body.stage-mode #screen-title::before { content: ""; position: absolute; left: -4px; bottom: calc(100% - 4px); width: calc(100% + 8px); height: 420px; background: #000; }
   #screen-judge { background: url(judge-frame.webp) center / cover no-repeat; transform: translateY(calc(var(--up, 0) * -1px)); }
   #intro-frame { position: absolute; inset: 0; background: url(name-frame.webp) center / cover no-repeat; }
   #intro-frame, #screen-intro .intro-box { transform: translateY(calc(var(--up, 0) * -1px)); }
-  #screen-intro { position: absolute; inset: 0; background: #000 url(flame-bg.jpg) center / cover no-repeat; display: none; z-index: 15; }
+  #screen-intro { position: absolute; inset: 0; display: none; z-index: 15; }
   /* 待っている間：枠のない炎だけ */
-  #screen-title { position: absolute; inset: 0; background: #000 center / cover no-repeat; display: none; z-index: 16; }
-  #screen-flame { position: absolute; inset: 0; background: #000 url(flame-bg.jpg) center / cover no-repeat; display: none; z-index: 14; }
+  #screen-title { position: absolute; inset: -2px; background: #000 center / cover no-repeat; display: none; z-index: 16; }
+  #screen-flame { position: absolute; inset: 0; display: none; z-index: 14; }
   /* 画面の切り替え：前の画面の写し（.ghost）を上に重ねて、ぼんやり消す。演出の途中の動きは、写しの中では最後まで進めた形で止める */
   .ghost { z-index: 600 !important; pointer-events: none; will-change: opacity; }
   .ghost #screen-ranking *, .ghost #screen-judge * { animation-delay: -1000s !important; transition: none !important; }
@@ -260,6 +263,7 @@
 <script src="lib/peerjs.min.js"></script>
 <script src="sparkle.js"></script>
 <script src="audio.js?v=1224"></script>
+<script src="flame.js?v=1224"></script>
 <script>
 "use strict";
 // 爆唱王 司会・大画面（2026/12/10〜）
@@ -361,6 +365,7 @@ function stageInit() {
   // iPad・iPhone の Safari は、指を「離した」とき（touchend・click）でないと音の許可をくれない。押した瞬間（pointerdown）だけでは鳴らない
   ["pointerdown", "pointerup", "touchend", "click", "keydown"].forEach((ev) => document.addEventListener(ev, onUserTouch, true));
   resizeStage(); addEventListener("resize", resizeStage);
+  Flame.visible = () => ST.screen !== "video" && $("screen-title").style.display !== "block"; Flame.start($("stage-panel")); // 動画・黒・スタンバイ画像の間は描かない
   keepAwake();
   showBlack(null);
   audioInit();
@@ -371,7 +376,7 @@ function stageInit() {
 // 今の画面の写しを上に重ね、下で次の画面に変えてから、写しをぼんやり消す（スライドの「ディゾルブ」。2026/12/23 Ryotaさん）
 // 動画から次の画面へは、写しではなく動画そのものを薄くする（hideVideo）。戻り値を呼ぶと消え始める
 const DISSOLVE = 900;
-["flame-bg.jpg", "intro-bg.jpg"].forEach((u) => { new Image().src = u; }); // 切り替わる瞬間に背景が間に合わないと、黒くなる
+["flame-bg.jpg", "intro-bg.jpg", "judge-frame.webp", "name-frame.webp", "ranking-frame.webp"].forEach((u) => { new Image().src = u; }); // 切り替わる瞬間に背景が間に合わないと、黒くなる
 // 1コマごとに濃さを計算する。途中で次の操作が来ても、そこでやめて元に戻せる（videoOut）
 function dissolve(el, done) {
   const my = el.disSeq = (el.disSeq || 0) + 1;
@@ -393,6 +398,7 @@ function ghost() {
   if (!panel.classList.contains("on") || $("stgVideo").classList.contains("on")) return () => {};
   const g = panel.cloneNode(true);
   g.classList.add("ghost");
+  Flame.copyTo(g);
   panel.parentElement.appendChild(g);
   let done = false;
   return () => {
@@ -1108,7 +1114,7 @@ function renderRankingRows(ranks, fireAtArg) {
 // ランキングの名前を、枠の内側にきっちり収まる大きさにする（2026/12/10 Ryotaさん）。
 // 80pxから始めて、枠の内側に収まるまで1pxずつ小さくする（短い名前は大きく、長い名前や2人並びは小さくなる）
 const RANK_NAME_PAD_X = 0.05, RANK_NAME_PAD_Y = 0.1;
-// ランキング背景画像（ranking-bg.jpg）の枠の内側（黒い部分）。元の絵は全体が低かったので、題字と枠を40上げて作り直した（2026/12/24 Ryotaさん）
+// ランキングの枠の絵（ranking-frame.webp）の枠の内側（黒い部分）。元の絵は全体が低かったので、題字と枠を40上げて作り直した（2026/12/24 Ryotaさん）
 const RANK_NAME_RECTS = [274, 533, 792].map((t) => ({ l: 461, t, w: 660, h: 150 }));
 const RANK_SCORE_RECTS = [274, 533, 792].map((t) => ({ l: 1232, t, w: 390, h: 150 })); // 枠の飾りにかからないよう、内側に空ける割合
 function fitRankNames() {

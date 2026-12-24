@@ -473,8 +473,7 @@ function requestFs() {
 // ・許可していなければ、大画面をどこか1回触れば鳴るようになる。鳴らせない状態はスマホに知らせる
 // 音を鳴らすのは演出スタートの1か所だけ（playBgm）
 const AU = { ac: null, buf: null, src: null, el: null, elOk: false, ibuf: null, isrc: null, iel: null, ebuf: null, esrc: null };
-// エンディングの音楽（ending.mp3。make-ending.py で作った「見よ、勇者は帰る」）。ファンファーレのあと、本編をくり返す秒数
-const ENDING_LOOP = [4.6154, 78.4615];
+// エンディングの音楽は ending.mp3。最後に約1秒の間が入っていて、止めるまで頭からくり返す
 function audioInit() {
   try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {} // iPhone・iPad の消音の設定でも鳴らす（Safari 16.4〜）
   try { AU.ac = new (window.AudioContext || window.webkitAudioContext)(); AU.ac.onstatechange = audioState; } catch (e) {}
@@ -563,13 +562,13 @@ function stopIntroMusic() {
 }
 async function loadEnding() {
   if (AU.ebuf || !AU.ac) return;
-  try { AU.ebuf = await decodeAudio(await (await fetch("ending.mp3?v=1225")).arrayBuffer()); } catch (e) {}
+  try { AU.ebuf = await decodeAudio(await (await fetch("ending.mp3?v=1225b")).arrayBuffer()); } catch (e) {}
 }
 function playEnding() {
   if (AU.esrc) return;
   if (!(AU.ac && AU.ebuf && AU.ac.state === "running")) { tryResume(); loadEnding().then(() => { if (ST.screen === "ending" && AU.ebuf && AU.ac.state === "running") playEnding(); }); return; }
   const s = AU.esrc = playBuf(AU.ebuf);
-  s.loop = true; s.loopStart = ENDING_LOOP[0]; s.loopEnd = ENDING_LOOP[1];
+  s.loop = true;
 }
 function stopBgm() {
   endSrc(AU.esrc, true); AU.esrc = null;

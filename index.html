@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>爆唱王</title>
 <!-- 演出の見た目・炎・BGM は GAS 版（gas/爆唱王）から make-assets.js でそのまま写したもの。手で直さない -->
-<link rel="stylesheet" href="stage.css">
+<link rel="stylesheet" href="stage.css?v=1224">
 <link rel="stylesheet" href="sparkle.css">
 <style>
   html, body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -80,7 +80,8 @@
   .ghost #screen-ranking *, .ghost #screen-judge * { animation-delay: -1000s !important; transition: none !important; }
   .intro-box { position: absolute; left: 0; top: 0; }
   .intro-gold { font-family: 'Noto Sans JP', sans-serif; font-weight: 900; }
-  .intro-gold .rk-fit-in { background: linear-gradient(#FFE58F, #E8AE3A 55%, #B9761B); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 5px rgba(0,0,0,.9)); }
+  /* 金色は箱の中しか塗られないので、箱を上下左右に広げる（広げないと g や y の下が切れる。2026/12/24）。広げた分は fitBox が大きさの計算から引く */
+  .intro-gold .rk-fit-in { padding: .2em .1em; margin: -.2em -.1em; background: linear-gradient(#FFE58F 13%, #E8AE3A 54%, #B9761B 87%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 5px rgba(0,0,0,.9)); }
   #stgVideo { position: fixed; inset: 0; width: 100vw; height: 100vh; background: #000; object-fit: contain; z-index: 500; display: none; }
   #stgVideo.on { display: block; opacity: 1; }
   #stgVideo.out { display: block; }
@@ -580,7 +581,7 @@ function prepareStage(c, cut) {
   panel.classList.remove("ranking-mode");
   $("screen-ranking").style.display = "none";
   $("screen-judge").style.display = "block";
-  $("stg-name").innerHTML = jfitHtml(JUDGE_INSETS.name, 55, lastName(c));
+  $("stg-name").innerHTML = jfitHtml(JUDGE_INSETS.name, 60, lastName(c));
   $("stg-total").innerHTML = jfitHtml(JUDGE_INSETS.total, 130, c.total, true);
   $("stg-total").classList.remove("reveal", "flash");
   const wrapper = $("stg-scores");
@@ -617,10 +618,11 @@ const JFIT_PAD_X = 0.05, JFIT_PAD_Y = 0.08, JFIT_TWO_LINES_BELOW = 36;
 function fitBox(box) {
   const inner = box.querySelector(".rk-fit-in"); if (!inner) return 0;
   const padY = box.classList.contains("num") ? 0 : JFIT_PAD_Y;
+  const gold = box.classList.contains("intro-gold") ? 1 : 0; // 金色の文字は、箱を上下 .2em・左右 .1em 広げてある
   const maxW = box.clientWidth * (1 - JFIT_PAD_X * 2), maxH = box.clientHeight * (1 - padY * 2);
   let size = Number(box.dataset.max) || 50;
   box.style.fontSize = size + "px";
-  while (size > 12 && (inner.offsetWidth > maxW || inner.offsetHeight > maxH)) { size -= 1; box.style.fontSize = size + "px"; }
+  while (size > 12 && (inner.offsetWidth - gold * size * 0.2 > maxW || inner.offsetHeight - gold * size * 0.4 > maxH)) { size -= 1; box.style.fontSize = size + "px"; }
   return size;
 }
 function fitJudgeTexts() {
@@ -1031,9 +1033,9 @@ function renderRankingRows(ranks, fireAtArg) {
       }
     }
     const layouts = [
-      { top: "28.5%", height: "14%" },
-      { top: "53.5%", height: "14%" },
-      { top: "77.5%", height: "14%" }
+      { top: "25.3%", height: "14%" },
+      { top: "49.3%", height: "14%" },
+      { top: "73.3%", height: "14%" }
     ];
     for (let i = 0; i < 3; i++) {
       const rowData = rows[i];
@@ -1087,9 +1089,9 @@ function renderRankingRows(ranks, fireAtArg) {
 // ランキングの名前を、枠の内側にきっちり収まる大きさにする（2026/12/10 Ryotaさん）。
 // 80pxから始めて、枠の内側に収まるまで1pxずつ小さくする（短い名前は大きく、長い名前や2人並びは小さくなる）
 const RANK_NAME_PAD_X = 0.05, RANK_NAME_PAD_Y = 0.1;
-// ランキング背景画像の枠の内側（黒い部分）。2026/12/10 に背景画像（2360×1327 を 1920×1080 に cover）を測った値
-const RANK_NAME_RECTS = [{ l: 461, t: 314, w: 660, h: 150 }, { l: 461, t: 573, w: 660, h: 150 }, { l: 461, t: 832, w: 660, h: 149 }];
-const RANK_SCORE_RECTS = [{ l: 1232, t: 314, w: 390, h: 150 }, { l: 1232, t: 566, w: 390, h: 154 }, { l: 1232, t: 832, w: 390, h: 149 }]; // 枠の飾りにかからないよう、内側に空ける割合
+// ランキング背景画像（ranking-bg.jpg）の枠の内側（黒い部分）。元の絵は全体が低かったので、題字と枠を40上げて作り直した（2026/12/24 Ryotaさん）
+const RANK_NAME_RECTS = [274, 533, 792].map((t) => ({ l: 461, t, w: 660, h: 150 }));
+const RANK_SCORE_RECTS = [274, 533, 792].map((t) => ({ l: 1232, t, w: 390, h: 150 })); // 枠の飾りにかからないよう、内側に空ける割合
 function fitRankNames() {
   document.querySelectorAll("#stg-ranking-list .rk-fit").forEach((box) => {
     const inner = box.querySelector(".rk-fit-in"); if (!inner) return;
@@ -1332,6 +1334,7 @@ function renderSel() {
   if (st && st.screen === "video") { renderVidCtl(st, same, btn, main, sub); return; }
   // 流れ（2026/12/10 Ryotaさん）：▶ 登場（名前と音楽）→ ▶ 動画スタート → 終わると紹介画面に戻る → 採点 → ▶ 採点画面へ → ▶ 演出スタート
   if (!same || st.screen === "standby") {
+    if (same && RM.shown.has(String(c.order)) && !nextOf(c)) { btn(main, "全員終わりました", "next", true); btn(sub, "▶ もう一度、最初から", "show"); return; }
     btn(main, hasIntro(c) ? "▶ 登場（名前と音楽）" : "▶ 採点画面に出す", "show", !st);
     return;
   }
@@ -1345,10 +1348,7 @@ function renderSel() {
     if (!played) btn(sub2, "♪ 登場の音楽をもう一度", "music");
     return;
   }
-  if (st.screen === "ranking") {
-    const n = nextOf(c);
-    btn(main, goLabel(n), "next", !n);
-    return;
+  if (st.screen === "ranking") { btn(main, "▶ 炎の背景へ", "rest"); return; // 次の人の前に、炎だけの背景をはさむ（2026/12/24 Ryotaさん）
   }
   const why = startBlocker(c, missing.length);
   btn(main, why || "▶ 演出スタート", "start", !!why);
@@ -1407,6 +1407,7 @@ function nextOf(c) {
 function doMode(mode) {
   if (mode === "vnext" || mode === "vback") { vidTap(mode); return; }
   const c = RM.sel !== null ? findC(RM.sel) : null; if (!c) return;
+  if (mode === "rest") { if (stageOpen() && send({ t: "flame", order: c.order })) { RM.stage.screen = "standby"; RM.stage.order = c.order; const n = nextOf(c); pick(n ? n.order : c.order); } return; }
   if (mode === "next") { const n = nextOf(c); if (n && stageOpen()) { if (isEx(c)) markShown(c); pick(n.order); doMode("show"); } return; }
   if (mode === "show") RM.vplayed = null;
   if (videoOnly(c)) {

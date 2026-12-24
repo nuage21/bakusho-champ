@@ -263,7 +263,7 @@
 <script src="lib/peerjs.min.js"></script>
 <script src="sparkle.js"></script>
 <script src="audio.js?v=1224"></script>
-<script src="flame.js?v=1225c"></script>
+<script src="flame.js?v=1225d"></script>
 <script>
 "use strict";
 // 爆唱王 司会・大画面（2026/12/10〜）
@@ -1281,7 +1281,7 @@ function renderAll() {
     if (c.scene) return `<div class="item${String(c.order) === RM.sel ? " sel" : ""}" data-o="${esc(c.order)}"><div class="n">${esc(c.name)}</div>${badge}</div>`;
     return `<div class="item${String(c.order) === RM.sel ? " sel" : ""}" data-o="${esc(c.order)}"><div><div class="n">${esc(numName(c))}</div>${song || c.videoFolder ? `<div class="s">${song ? songHtml(c.artist, c.song) : ""}${c.videoFolder ? nb("（動画あり）") : ""}</div>` : ""}</div>${badge}${isEx(c) ? "" : `<div class="s full">${sc}${nb("合計 " + c.total)}</div>`}</div>`;
   }).join("") : `<div class="item muted">「出場者」シートに出場者がいません</div>`;
-  $("list").querySelectorAll(".item[data-o]").forEach((el) => { el.onclick = () => pick(el.dataset.o); });
+  $("list").querySelectorAll(".item[data-o]").forEach((el) => { el.onclick = () => tapPick(el.dataset.o); });
   renderPending();
   renderTop5();
   renderSel();
@@ -1498,7 +1498,16 @@ function rankOf(order) {
   return { rank: ranks.filter((x) => x.total > me.total).length + 1, ties: ranks.filter((x) => x.total === me.total).length };
 }
 function stagePayload(c) { return { order: c.order, entryNo: c.entryNo, name: c.name, artist: c.artist, song: c.song, videoFolder: c.videoFolder, before: c.before, after: c.after, total: c.total, scores: c.scores, judgeNames: c.judgeNames }; }
-// 出場者を押すと選ぶだけ。大画面に出すのは「▶ 登場」を押したとき（2026/12/10 Ryotaさん「司会が言ってからポチッと」）
+// 一覧で出場者を押したら、大画面を炎の背景にして待つ（2026/12/25 Ryotaさん「1番のあきらさんを選んだ時点で炎背景に」）。
+// 動画・紹介・採点・演出の途中では変えない（確かめるために別の人を押しただけで、本番の画面が消えないように）
+function tapPick(order) {
+  const c = findC(order), st = stageOpen() ? RM.stage : null;
+  if (c && !videoOnly(c) && st && (["title", "black"].includes(st.screen) || (st.screen === "ranking" && String(st.order) !== String(c.order)))) {
+    if (send({ t: "flame", order: st.order })) st.screen = "standby";
+  }
+  pick(order);
+}
+// 選ぶだけ。名前を大画面に出すのは「▶ 登場」を押したとき（2026/12/10 Ryotaさん「司会が言ってからポチッと」）
 function pick(order) {
   RM.sel = String(order); localStorage.setItem(ID_PREFIX + "sel", RM.sel); renderAll();
   $("selCard").scrollIntoView({ behavior: "smooth", block: "start" });

@@ -405,6 +405,12 @@ function showStandby(cut) {
   resizeStage();
   if (fade) fade();
 }
+// 真っ黒：エキシビション → オープニング → 賞金発表 の間。炎の背景は賞金発表のあとから（2026/12/24 Ryotaさん「一瞬、炎背景が映るのが違和感」）
+function showBlack(order) {
+  showStandby();
+  $("screen-title").style.backgroundImage = "none"; $("screen-title").style.display = "block"; ST.screen = "black";
+  ST.order = order;
+}
 // スタンバイ画像（開始前に出しておく）。画像がまだなら炎の背景
 function showTitle(order) {
   showStandby();
@@ -556,7 +562,7 @@ function stageReceive(conn, m) {
   else if (m.t === "prepare" && m.c) { stopRun(); prepareStage(m.c); ST.screen = "judge"; }
   else if (m.t === "start" && m.c) { stopRun(); prepareStage(m.c, ST.screen === "judge" && String(ST.order) === String(m.c.order)); startPerformance(m.cues || {}, m.ranking || []); }
   else if (m.t === "title") { stopRun(); showTitle(m.order); ST.vnext = m.next || ""; if (ST.vids[ST.vnext]) prepareVideoAudio(ST.vnext); }
-  else if (m.t === "flame") { stopRun(); showStandby(); ST.order = m.order; }
+  else if (m.t === "flame") { stopRun(); if (m.black) showBlack(m.order); else { showStandby(); ST.order = m.order; } }
   broadcast();
 }
 function stopRun() { ST.run++; stopBgm(); }
@@ -859,8 +865,9 @@ function stopVideoAudio(fade) { endSrc(VA.src, fade); VA.src = null; }
 async function playVideo(c) {
   const item = ST.vids[c.videoFolder];
   if (!item) { if (videoOnly(c)) { showStandby(); ST.order = c.order; } else { prepareStage(c); ST.screen = "judge"; } return; }
-  if ($("stgVideo").classList.contains("on") && ST.vfolder !== c.videoFolder) {
-    showStandby(); ST.screen = "video"; ST.order = c.order; ST.vswap = true; broadcast();
+  // 前の画面（登場・スタンバイ画像・前の動画）を真っ黒まで消してから、動画をふわっと出す（2026/12/24 Ryotaさん）
+  if (ST.screen !== "black") {
+    showBlack(c.order); ST.screen = "video"; ST.vswap = true; broadcast();
     prepareVideoAudio(c.videoFolder);
     const sq = ST.vseq; await sleep(DISSOLVE + 100); ST.vswap = false;
     if (ST.vseq !== sq || ST.screen !== "video") return; // 待つ間に別の操作が来た
@@ -878,7 +885,7 @@ async function playVideo(c) {
   // オープニングと賞金発表は、終わったら炎の背景にする。次に流すものの音は、ここで先に取り出しておく（押してから待たせない）
   v.onended = () => {
     stopVideoAudio();
-    if (videoOnly(c)) { showStandby(); ST.order = c.order; } else showIntro(c, true, false, true);
+    if (!videoOnly(c)) showIntro(c, true, false, true); else if (c.scene === "prize") { showStandby(); ST.order = c.order; } else showBlack(c.order);
     const nx = c.scene === "opening" ? "#prize" : isEx(c) && !ST.demo ? "#opening" : "";
     if (ST.vids[nx]) prepareVideoAudio(nx);
     broadcast();
@@ -1191,7 +1198,7 @@ function renderStageState(msg) {
   else if (!RM.stage.ready) { d.className = "dot warn"; t.textContent = "音の準備中（大画面に「押して始める」が出ていたら押す）"; }
   else {
     d.className = "dot ok";
-    t.textContent = { standby: "接続中・炎の背景だけ", title: "接続中・スタンバイ画像", intro: "接続中・紹介画面", video: "動画を再生中", judge: "接続中・審査画面", running: "演出中", ranking: "ランキング表示中" }[RM.stage.screen] || "接続中";
+    t.textContent = { standby: "接続中・炎の背景だけ", black: "接続中・真っ黒", title: "接続中・スタンバイ画像", intro: "接続中・紹介画面", video: "動画を再生中", judge: "接続中・審査画面", running: "演出中", ranking: "ランキング表示中" }[RM.stage.screen] || "接続中";
   }
   renderSel();
 }
@@ -1367,10 +1374,12 @@ function vidTap(mode) {
   ARM.mode = "";
   RM.tapAt = RM.vcutAt = Date.now(); // 続けて押しても、次のボタンまで動かさない
   const c = findC(st.order); if (!c) return;
-  const flame = () => { if (send({ t: "flame", order: c.order })) { st.screen = "standby"; st.order = c.order; } };
+  const rest = (black) => { if (send({ t: "flame", order: c.order, black })) { st.screen = black ? "black" : "standby"; st.order = c.order; } };
   if (mode === "vback") {
     RM.vplayed = null;
-    if (videoOnly(c)) { RM.shown.delete(String(c.order)); saveShown(); flame(); }
+    if (videoOnly(c)) { RM.shown.delete(String(c.order)); saveShown();
+      if (isEx(c) && st.title) { if (send({ t: "title", order: c.order, next: c.videoFolder })) { st.screen = "title"; st.order = c.order; } } else rest(true); // エキシビションの前はスタンバイ画像
+    }
     else if (send({ t: "intro", c: stagePayload(c), silent: true })) { st.screen = "intro"; st.order = c.order; }
     pick(c.order); return;
   }
@@ -1381,7 +1390,7 @@ function vidTap(mode) {
   }
   markShown(c);
   const n = nextOf(c);
-  if (!n || (n.scene && !(st.vids || []).includes(n.videoFolder))) { flame(); pick(n ? n.order : c.order); return; }
+  if (!n || (n.scene && !(st.vids || []).includes(n.videoFolder))) { rest(c.scene !== "prize"); pick(n ? n.order : c.order); return; }
   pick(n.order); doMode("show");
 }
 function hasIntro(c) { return !!(c && (c.artist || c.song || c.videoFolder || c.before)); }

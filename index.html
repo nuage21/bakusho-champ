@@ -263,7 +263,7 @@
 <script src="lib/peerjs.min.js"></script>
 <script src="sparkle.js"></script>
 <script src="audio.js?v=1224"></script>
-<script src="flame.js?v=1224"></script>
+<script src="flame.js?v=1225"></script>
 <script>
 "use strict";
 // 爆唱王 司会・大画面（2026/12/10〜）
@@ -365,7 +365,7 @@ function stageInit() {
   // iPad・iPhone の Safari は、指を「離した」とき（touchend・click）でないと音の許可をくれない。押した瞬間（pointerdown）だけでは鳴らない
   ["pointerdown", "pointerup", "touchend", "click", "keydown"].forEach((ev) => document.addEventListener(ev, onUserTouch, true));
   resizeStage(); addEventListener("resize", resizeStage);
-  Flame.visible = () => ST.screen !== "video" && $("screen-title").style.display !== "block"; Flame.start($("stage-panel")); // 動画・黒・スタンバイ画像の間は描かない
+  Flame.visible = () => ST.screen !== "video" && $("screen-title").style.display !== "block"; Flame.start($("stage-panel")); FlameBurst.prep(); // 動画・黒・スタンバイ画像の間は描かない
   keepAwake();
   showBlack(null);
   audioInit();
@@ -1105,7 +1105,8 @@ function renderRankingRows(ranks, fireAtArg) {
       wrapper.appendChild(rowDiv);
     }
     fitRankNames();
-    if (typeof startSparkles === "function") startSparkles();
+    // 背景と同じ炎を枠の中で燃え上がらせる（flame.js。使えない端末では startSparkles の光の粒）
+    FlameBurst.prep(); FlameBurst.start(wrapper, RANK_NAME_RECTS.concat(RANK_SCORE_RECTS), fireAtAll);
   } catch (e) {
     console.log("Failed to render ranking", e);
   }

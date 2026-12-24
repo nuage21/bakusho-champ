@@ -72,3 +72,93 @@ void main(){
   function copyTo(ghost) { const g = ghost.querySelector("#flame-live"); if (!g || !ok) return; draw(); try { g.getContext("2d").drawImage(cv, 0, 0); } catch (e) {} }
   return { start, copyTo, draw, visible: () => true, on: () => ok, info: () => ({ ok, w: cv && cv.width }) };
 })();
+
+// ランキングで名前が出るときの炎（2026/12/25 Ryotaさん「背景のような炎に近づけたい」）
+// 背景と同じ炎の絵を、枠の中で一気に燃え上がらせて燃え落とす。使えない端末では、前の光の粒（sparkle.js）のまま
+const FlameBurst = (() => {
+  const LEN = 1.35; // 燃え上がってから消えるまでの秒数
+  const VS = "attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}";
+  const FS = `precision highp float;
+varying vec2 v; uniform sampler2D img; uniform float t,wide,seed;
+float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+float fb(vec2 p){ return n(p)*.6+n(p*2.1+7.)*.28+n(p*4.3+3.)*.12; }
+// 絵の右下・左下の、炎が濃いところだけを使う
+vec3 pic(vec2 q,float side){ float x=abs(fract(q.x*.5)*2.-1.); x=side<.5?x*.2:1.-x*.22; return texture2D(img,vec2(x,.995-clamp(q.y,0.,1.)*.3)).rgb; }
+void main(){
+  vec2 q=vec2(v.x*wide,v.y);
+  vec2 w=vec2(fb(vec2(q.x*2.2+seed,q.y*1.6-t*2.6))-.5,fb(vec2(q.x*2.+9.+seed,q.y*1.4-t*2.2))-.5);
+  vec2 a=vec2(q.x*.62+seed*.37,q.y*.62+.06)+w*vec2(.2,.34);
+  float p1=fract(t*1.3),p2=fract(t*1.3+.5),k=abs(p1*2.-1.);
+  vec3 c1=max(pic(a-vec2(0.,(p1-.5)*.55),0.),pic(a*1.13+vec2(.31,-(p1-.5)*.6),1.));
+  vec3 c2=max(pic(a+vec2(.17,-(p2-.5)*.55),0.),pic(a*1.13+vec2(.63,-(p2-.5)*.6),1.));
+  vec3 c=mix(c1,c2,k);
+  // 炎の高さ：0.22秒で枠いっぱいまで上がり、0.35秒（名前が出るころ）から燃え落ちる
+  float up=1.-pow(1.-clamp(t/.22,0.,1.),3.), down=smoothstep(.35,1.25,t);
+  float top=up*mix(1.75,-.25,down)*(.62+.76*fb(vec2(q.x*2.6+seed*3.,t*2.4)));
+  float m=smoothstep(top,top-.6,v.y)*(1.-smoothstep(1.,1.35,t));
+  // 炎の舌：縦に伸びた明るい所と暗いすき間を作る（一面に塗ると大理石のように見える）
+  float g=fb(vec2(q.x*3.4+seed+w.x*2.,q.y*1.1-t*3.2));
+  float d=smoothstep(.28,.62,g+.18*(1.-v.y));
+  c=min(c*mix(1.5,1.1,smoothstep(.1,.6,t))*1.25,1.)*vec3(mix(.4,1.,d),mix(.1,1.,d*d),mix(.03,1.,d*d*d));
+  c*=vec3(1.,pow(m,.7),pow(m,1.4)); // 燃え際は赤くして消す（黄色のまま薄めると緑っぽく見える）
+  float al=clamp(max(c.r,max(c.g,c.b))*1.25,0.,1.);
+  vec2 e=min(v,1.-v)*vec2(wide,1.); m*=smoothstep(0.,.05,min(e.x,e.y)); // 枠の金にかからないよう、端だけなじませる
+  gl_FragColor=vec4(c,al)*m;
+}`;
+  let cv = null, gl = null, u = {}, state = "", run = 0;
+  function prep() {
+    if (state) return; state = "wait";
+    const im = new Image();
+    im.onerror = () => { state = "no"; };
+    im.onload = () => {
+      try {
+        cv = document.createElement("canvas"); gl = cv.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+        if (!gl) throw new Error("webgl");
+        const pr = gl.createProgram();
+        [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]].forEach(([k, src]) => { const s = gl.createShader(k); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(pr, s); });
+        gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error("link"); gl.useProgram(pr);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const at = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
+        [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]].forEach(([a, b]) => gl.texParameteri(gl.TEXTURE_2D, a, b));
+        ["t", "wide", "seed"].forEach((k) => { u[k] = gl.getUniformLocation(pr, k); });
+        cv.addEventListener("webglcontextlost", () => { state = "no"; cv.remove(); });
+        cv.width = 1161; cv.height = 668; draw(0.3, [{ l: 0, t: 0, w: 660, h: 150 }], 0, 0); gl.finish(); // 本番の瞬間に引っかからないよう、先に1回描いておく
+        state = "ok";
+      } catch (e) { console.warn("名前の炎は光の粒で出します", e); state = "no"; }
+    };
+    im.src = "flame-live.jpg";
+  }
+  function draw(t, rects, x0, y0) {
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    rects.forEach((r, i) => {
+      gl.viewport(r.l - x0, cv.height - (r.t - y0) - r.h, r.w, r.h);
+      gl.uniform1f(u.t, t); gl.uniform1f(u.wide, r.w / r.h); gl.uniform1f(u.seed, i * 1.73 + 0.4); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    });
+  }
+  // box：ランキングの行を入れる箱（1920×1080）、rects：燃やす枠の内側、at：何秒後に燃え上がるか
+  function start(box, rects, at) {
+    const my = ++run;
+    setTimeout(() => {
+      if (my !== run) return;
+      if (state !== "ok") { startSparkles(); return; } // 光の粒は data-delay の時刻まで自分で待つ
+      const x0 = Math.min(...rects.map((r) => r.l)), y0 = Math.min(...rects.map((r) => r.t));
+      const w = Math.max(...rects.map((r) => r.l + r.w)) - x0, h = Math.max(...rects.map((r) => r.t + r.h)) - y0;
+      if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h; // 同じ大きさなら作り直さない
+      gl.clear(gl.COLOR_BUFFER_BIT); // 前の炎を残さない
+      cv.style.cssText = `position:absolute;left:${x0}px;top:${y0}px;width:${cv.width}px;height:${cv.height}px;pointer-events:none;z-index:10;`;
+      box.appendChild(cv);
+      const t0 = performance.now() + Math.max(0, at * 1000 - 750); // 0.8秒前に用意しているぶんを待つ
+      const step = () => {
+        if (my !== run || !cv.isConnected) return;
+        const t = (performance.now() - t0) / 1000;
+        if (t >= LEN) { cv.remove(); return; }
+        if (t >= 0) draw(t, rects, x0, y0);
+        requestAnimationFrame(step);
+      };
+      step();
+    }, 800);
+  }
+  return { prep, start, draw, info: () => state };
+})();
